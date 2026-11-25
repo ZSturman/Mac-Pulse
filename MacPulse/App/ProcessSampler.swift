@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 
-struct ProcessIdentity: Hashable {
+struct ProcessIdentity: Hashable, Sendable {
     let pid: Int32
     let started: UInt64
 }

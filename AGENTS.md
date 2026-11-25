@@ -4,7 +4,7 @@
 Native macOS CPU/memory monitor with a SwiftUI dashboard, menu bar panel, and WidgetKit extension. Preserve the original Python prototype (`main.py`, `requirements.txt`) and historical workspace records.
 
 ## Map
-- `MacPulse/App/`: app, dashboard, processes, settings, menu bar.
+- `MacPulse/App/`: app, dashboard, processes, storage (scanner, inventory, advisor, view), settings, menu bar.
 - `MacPulse/Core/`: platform sampling and shared display models. Compiled into both targets; no network or shared container.
 - `MacPulse/Widget/`: independently sampled WidgetKit snapshots; refresh timing belongs to macOS.
 - `project.yml` / `MacPulse.xcodeproj`: XcodeGen source and generated project (keep both current).

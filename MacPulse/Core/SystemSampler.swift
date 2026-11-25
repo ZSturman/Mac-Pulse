@@ -20,7 +20,7 @@ final class SystemSampler: @unchecked Sendable {
         let memory = readMemory()
         if memory == nil { warnings.append("Memory statistics are unavailable.") }
         return SystemSnapshot(date: Date(), cpu: cpu, memory: memory, swapUsed: readSwap(),
-                              disk: includeDisk ? readDisk() : nil,
+                              disk: includeDisk ? Self.readDisk() : nil,
                               uptime: ProcessInfo.processInfo.systemUptime,
                               thermal: thermalState, warnings: warnings)
     }
@@ -72,12 +72,17 @@ final class SystemSampler: @unchecked Sendable {
         return usage.xsu_used
     }
 
-    private func readDisk() -> DiskReading? {
+    static func readDisk() -> DiskReading? {
         // The writable home volume is more useful than the sealed system volume on APFS.
-        guard let values = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory()),
-              let total = values[.systemSize] as? NSNumber,
-              let free = values[.systemFreeSize] as? NSNumber else { return nil }
-        return DiskReading(total: total.uint64Value, available: free.uint64Value)
+        let keys: Set<URLResourceKey> = [.volumeTotalCapacityKey, .volumeAvailableCapacityKey,
+                                         .volumeAvailableCapacityForImportantUsageKey]
+        guard let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: keys),
+              let total = values.volumeTotalCapacity, let free = values.volumeAvailableCapacity,
+              total > 0, free >= 0 else { return nil }
+        // Important-usage capacity adds purgeable space; macOS caches it, so repeated reads are cheap.
+        let important = values.volumeAvailableCapacityForImportantUsage ?? Int64(free)
+        return DiskReading(total: UInt64(total), available: UInt64(free),
+                           purgeable: UInt64(max(0, important - Int64(free))))
     }
 
     private var thermalState: String {

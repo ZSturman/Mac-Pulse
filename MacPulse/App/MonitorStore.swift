@@ -96,6 +96,11 @@ final class MonitorStore: ObservableObject {
         return saved > 0 ? saved : 85
     }
 
+    private var storageAlertThreshold: UInt64 {
+        let saved = UserDefaults.standard.double(forKey: "storageAlertThreshold")
+        return saved > 0 ? UInt64(saved * 1_000_000_000) : AlertMonitor.storageLimit
+    }
+
     /// While CPU, memory, or thermal alerts are active, process readings show what is responsible.
     private var alertsNeedProcesses: Bool { alerts.contains { $0.kind.involvesProcesses } }
 
@@ -127,7 +132,8 @@ final class MonitorStore: ObservableObject {
                 let cutoff = snapshot.date.addingTimeInterval(-300)
                 self.recentHistory.removeAll { $0.date < cutoff }
                 if self.recentHistory.count > 301 { self.recentHistory.removeFirst(self.recentHistory.count - 301) }
-                let announced = self.alertMonitor.update(with: snapshot, at: sampleTime, cpuThreshold: self.cpuAlertThreshold)
+                let announced = self.alertMonitor.update(with: snapshot, at: sampleTime, cpuThreshold: self.cpuAlertThreshold,
+                                                                storageThreshold: self.storageAlertThreshold)
                 if self.alerts != self.alertMonitor.alerts { self.alerts = self.alertMonitor.alerts }
                 AlertNotifier.shared.post(announced)
                 if self.isDashboardVisible || self.menuBarShowsReadings { self.snapshot = snapshot }

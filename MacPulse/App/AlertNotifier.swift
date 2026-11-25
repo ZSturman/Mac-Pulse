@@ -40,7 +40,7 @@ final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
             content.title = alert.title
             content.body = alert.message
             content.sound = alert.isCritical ? .default : nil
-            content.userInfo = ["page": alert.kind.involvesProcesses ? "processes" : "overview"]
+            content.userInfo = ["page": alert.kind == .storage ? "storage" : "processes"]
             content.threadIdentifier = alert.kind.rawValue
             // Reusing an identifier silently updates the old notification without a banner, so each post is unique;
             // older ones of the same kind are removed to keep one per kind in Notification Center.

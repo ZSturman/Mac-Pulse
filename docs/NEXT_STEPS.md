@@ -1,10 +1,38 @@
 # Mac Pulse continuation — November 14, 2026
 
+## App Store viability — November 19, 2026
+
+Keep the current direct distribution. A signed App Sandbox probe could sample
+its own PID and a known peer PID and could read the aggregate widget metrics.
+The same sandbox stopped `proc_listallpids` from enumerating processes. The
+unsandboxed probe enumerated hundreds and read task records and paths. A test
+file outside the app container was readable only in the unsandboxed run,
+confirming that the sandbox was active. Process discovery is required for the
+current app’s process search and CPU rankings.
+
 ## Current state
 
 Native macOS 14+ SwiftUI app with live dashboard charts, process search/sorting, guidance, settings, menu bar monitoring, and a WidgetKit extension in three sizes. Python prototype and historical workspace records remain unchanged.
 
 Installed local development copy: `~/Applications/Mac Pulse.app`.
+
+## Storage — November 25, 2026
+
+A Storage page (sidebar, `macpulse://storage`, `macpulse://storage/scan`, the dashboard's storage card, and storage alerts) measures disk use read-only and turns it into ranked suggestions. Files: `StorageScanner.swift` (parallel `fts` walk, allocated bytes, hard links counted once, cloud placeholders not entered), `StorageInventory.swift` (simctl runtimes/devices, `tmutil` snapshot count, Spotlight last-opened, duplicate hashing with APFS private-size clone detection), `StorageAdvisor.swift` (deterministic rules and areas), `StorageStore.swift`, `StorageView.swift`. The storage alert now uses available space including purgeable, with a 5/10/20/50 GB threshold in Settings (default 10 GB, unchanged).
+
+Verified: 87 core checks, including a disposable fixture with a hard link, an APFS clone, duplicates, an installer, and `node_modules`, plus a live comparison with `du`; Debug and Release builds; installed signature. A full scan of this Mac measured 733 GB in 6.1 M files in 35 s with about 200 MB peak memory (`du` alone took 5½ minutes on `~/Library/Developer`). Suggestions found about 330 GB that can be acted on; the largest were project build output, `~/Library/Developer/XCTestDevices` test clones, old device-support symbols, and package caches. The installed app scanned and rendered results when launched from Terminal (whose folder permissions it inherits). The other tabs were checked with an offscreen render of the real results.
+
+Unverified: the first scan from a Finder-launched copy, which shows macOS folder-permission prompts; results with Full Disk Access granted; a storage notification firing (it needs available space under the threshold, or a temporarily raised threshold); clicking a storage notification to open Storage.
+
+Ideas: remember the last scan across launches (sizes only), "Move to Trash" for safe items if the read-only rule is relaxed, and per-project grouping of build output.
+
+## Background task audit — November 22, 2026
+
+The Background Tasks page scans user and machine-wide LaunchAgents and the current login session. The page shows sampled launch status, looks up resource use for reported PIDs, and explains the triggers configured in each available plist. The Processes sheet reads Python script or module names for accessible processes owned by the current account. Readings and settings for other processes stay local. Activity Monitor and Login Items & Extensions handle quitting and future background permissions.
+
+The 60 core checks and app and widget builds passed. The installed build passed signature verification. A live check found running and idle launch agents, matched a Python script and module to running PIDs, and read resident memory. In the installed app, searching by script, opening job details, and opening Login Items from the audit all worked. Opening `macpulse://background` routed to the audit.
+
+For widget-host validation, click **Background Tasks** on a medium or large Mac Pulse widget. Expect the app to open on its Background Tasks page and scan the launch session. If the link is missing, check whether WidgetKit has refreshed the installed extension before testing again.
 
 ## Completed and validated
 
@@ -76,7 +104,7 @@ For a code change, use the cheapest relevant check:
 ./scripts/test-widget-sandbox.sh
 ```
 
-Expected: 25 passing core checks, `BUILD SUCCEEDED`, then a sandbox probe `PASS`. Quit the running app before `./scripts/run.sh` to replace it.
+Expected: 60 passing core checks, `BUILD SUCCEEDED`, then a sandbox probe `PASS`. Quit the running app before `./scripts/run.sh` to replace it.
 
 ## Known limitations and priorities
 

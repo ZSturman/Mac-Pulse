@@ -10,6 +10,18 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) {
     }
 }
 func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.001 }
+/// Keeps this file synchronous while running a scan, which is async.
+func scanSync(_ scanner: StorageScanner, roots: [String]) -> StorageReport {
+    final class Box: @unchecked Sendable { var report: StorageReport? }
+    let box = Box()
+    let done = DispatchSemaphore(value: 0)
+    Task.detached {
+        box.report = await scanner.scan(roots: roots)
+        done.signal()
+    }
+    done.wait()
+    return box.report!
+}
 
 let before = CPUCounters(user: 100, system: 20, idle: 200, nice: 0)
 let after = CPUCounters(user: 130, system: 30, idle: 250, nice: 10)
@@ -72,6 +84,47 @@ check(processTree[2].app?.name == app.name && processTree[2].app?.source == .anc
 check(processTree[0].app?.source == .executable && processTree[3].app == nil,
       "direct bundle attribution is preserved and a newer PID cannot be a process's parent")
 
+let launchSession = BackgroundAudit.parseSession("""
+PID\tStatus\tLabel
+273\t0\tlocal.worker
+-\t0\tlocal.timer
+402\t0\tlocal.extension
+23\t0\tcom.apple.example
+24\t0\tapplication.example
+""")
+let launchFile = URL(fileURLWithPath: "/fixture.plist")
+let worker = LaunchAgentConfiguration(file: launchFile, propertyList: [
+    "Label": "local.worker", "ProgramArguments": ["/bin/python3.14", "-X", "dev", "-m", "example.worker", "--token", "private"],
+    "RunAtLoad": true, "KeepAlive": ["SuccessfulExit": false]
+])!
+let timer = LaunchAgentConfiguration(file: launchFile, propertyList: ["Label": "local.timer", "StartInterval": 120])!
+let fileOnly = LaunchAgentConfiguration(file: launchFile, propertyList: ["Label": "local.fileOnly"])!
+let jobs = BackgroundAudit.merge([worker, timer, fileOnly], session: launchSession)
+let jobsByLabel = Dictionary(uniqueKeysWithValues: jobs.map { ($0.label, $0) })
+check(jobsByLabel["local.worker"]?.state == .running(273) && jobsByLabel["local.timer"]?.state == .waiting
+      && jobsByLabel["local.fileOnly"]?.state == .plistOnly, "launchctl PID and plist presence define distinct job states")
+check(jobs.count == 4 && jobsByLabel["local.extension"]?.configurations.isEmpty == true,
+      "report session-only services and omit unrelated Apple and app launch rows")
+check(BackgroundAudit.parseSession("launchctl: unavailable") == nil
+      && BackgroundAudit.merge([worker], session: nil).first?.state == .unavailable,
+      "a failed session read does not report an agent as unloaded")
+check(worker.pythonTarget == "example.worker" && worker.triggers.count == 2 && timer.triggers == ["Every 120 seconds"],
+      "plist shows Python target and configured launch triggers")
+check(jobsByLabel["local.worker"]?.matches("example.worker") == true
+      && jobsByLabel["local.worker"]?.matches("private") == false, "search matches the target and excludes arbitrary arguments")
+check(PythonInvocation.target(executable: "Python", arguments: ["--", "-job.py"]) == "-job.py"
+      && PythonInvocation.target(executable: "python3", arguments: ["-c", "private"]) == "Inline Python code"
+      && !PythonInvocation.isInterpreter("python3-config"), "Python targets preserve a script path and hide inline code")
+var argc: Int32 = 3
+let header = withUnsafeBytes(of: &argc) { Array($0) }
+let argv = header + Array("/bin/python3\0\0python3\0-m\0example.job\0SECRET=fixture\0".utf8)
+check(PythonInvocation.decodeTarget(argv[...], executable: "python3") == "example.job",
+      "process argument decoding skips executable padding and trailing environment")
+argc = 2
+let missingModule = withUnsafeBytes(of: &argc) { Array($0) } + Array("python3\0\0python3\0-m\0SECRET=fixture\0".utf8)
+check(PythonInvocation.decodeTarget(missingModule[...], executable: "python3") == nil,
+      "argument count prevents an environment value from being interpreted as the Python target")
+
 func snapshot(pressure: MemoryPressure, cpu: Double) -> SystemSnapshot {
     SystemSnapshot(date: Date(), cpu: CPUReading(user: cpu, system: 0),
         memory: MemoryReading(total: 100, app: 90, wired: 0, compressed: 0, cached: 0, pressure: pressure),
@@ -132,6 +185,146 @@ check(several.alerts.isEmpty, "pausing clears stale alerts")
 check(!MenuBarMode.alerts.isInserted(hasAlerts: false) && MenuBarMode.alerts.isInserted(hasAlerts: true)
       && MenuBarMode.always.isInserted(hasAlerts: false) && !MenuBarMode.never.isInserted(hasAlerts: true),
       "menu bar visibility follows the chosen mode")
+
+var roomy = AlertMonitor()
+let purgeableDisk = SystemSnapshot(date: Date(), cpu: CPUReading(user: 5, system: 0),
+    memory: MemoryReading(total: 100, app: 50, wired: 0, compressed: 0, cached: 0, pressure: .normal), swapUsed: 0,
+    disk: DiskReading(total: 500_000_000_000, available: 4_000_000_000, purgeable: 30_000_000_000),
+    uptime: 0, thermal: "Nominal", warnings: [])
+check(roomy.update(with: purgeableDisk, at: 0, cpuThreshold: 85).isEmpty,
+      "purgeable space counts as available, so little free space alone does not alert")
+check(roomy.update(with: purgeableDisk, at: 2, cpuThreshold: 85, storageThreshold: 50_000_000_000).map(\.kind) == [.storage]
+      && roomy.alerts.first?.isCritical == false, "a higher storage threshold alerts sooner")
+_ = roomy.update(with: alertSnapshot(free: 60_000_000_000), at: 4, cpuThreshold: 85, storageThreshold: 50_000_000_000)
+check(roomy.alerts.map(\.kind) == [.storage], "storage alert clears only above 1.5x the threshold")
+_ = roomy.update(with: alertSnapshot(free: 80_000_000_000), at: 6, cpuThreshold: 85, storageThreshold: 50_000_000_000)
+check(roomy.alerts.isEmpty, "storage alert clears once space is recovered")
+
+// Storage: project folder detection, parsers, and advice on a synthetic report.
+let hasFile: (String) -> Bool = { ["/p/app/Package.swift", "/p/app/.venv/pyvenv.cfg", "/p/rs/Cargo.toml"].contains($0) }
+check(StorageScanner.artifactKind(name: ".build", path: "/p/app/.build", parent: "/p/app", exists: hasFile) == .swiftBuild
+      && StorageScanner.artifactKind(name: ".venv", path: "/p/app/.venv", parent: "/p/app", exists: hasFile) == .pythonEnvironment
+      && StorageScanner.artifactKind(name: "target", path: "/p/rs/target", parent: "/p/rs", exists: hasFile) == .rustTarget
+      && StorageScanner.artifactKind(name: "target", path: "/p/x/target", parent: "/p/x", exists: hasFile) == nil
+      && StorageScanner.artifactKind(name: "DerivedData-mac", path: "/p/b/DerivedData-mac", parent: "/p/b", exists: hasFile) == .xcodeBuild,
+      "rebuildable project folders need their project marker; generic names alone are not flagged")
+let runtimes = StorageInventory.parseRuntimes(Data("""
+{"A": {"identifier": "A", "platformIdentifier": "com.apple.platform.iphonesimulator", "version": "26.5", "sizeBytes": 8000000000,
+       "lastUsedAt": "2026-11-24T01:14:04Z", "deletable": true},
+ "B": {"identifier": "B", "platformIdentifier": "com.apple.platform.iphonesimulator", "version": "18.4", "sizeBytes": 7000000000,
+       "deletable": true}}
+""".utf8))
+check(runtimes.count == 2 && runtimes[0].name == "iOS 26.5" && runtimes[0].lastUsed != nil, "simulator runtime JSON")
+let devices = StorageInventory.parseDevices(Data("""
+{"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-18-4": [{"udid": "U1", "name": "Old Phone", "isAvailable": false,
+  "dataPathSize": 3000000000, "logPathSize": 1000}]}}
+""".utf8))
+check(devices.first?.runtime == "iOS 18 4" && devices.first?.size == 3_000_001_000 && devices.first?.isAvailable == false,
+      "simulator device JSON with data and log sizes")
+check(StorageInventory.parseSnapshotCount("Snapshots for disk /:\ncom.apple.TimeMachine.2026-11-24-120000.local\n") == 1
+      && StorageInventory.parseSnapshotCount("Snapshots for disk /:\n") == 0, "Time Machine snapshot listing")
+
+let gb: UInt64 = 1_000_000_000
+let now = Date()
+func dir(_ path: String, _ size: UInt64, days: Double = 1, _ children: [StorageEntry] = []) -> StorageEntry {
+    StorageEntry(path: path, isDirectory: true, size: size, modified: now.addingTimeInterval(-days * 86_400),
+                 fileCount: 10, children: children)
+}
+let fakeHome = "/Users/test"
+let xcode = fakeHome + "/Library/Developer/Xcode"
+let library = dir(fakeHome + "/Library", 30 * gb, [
+    dir(fakeHome + "/Library/Developer", 25 * gb, [dir(xcode, 25 * gb, [
+        dir(xcode + "/DerivedData", 12 * gb, [dir(xcode + "/DerivedData/App-abcdefghijklmnopqrstuvwxyz", 12 * gb, days: 40)]),
+        dir(xcode + "/iOS DeviceSupport", 13 * gb, [dir(xcode + "/iOS DeviceSupport/26.1", 4 * gb, days: 2),
+                                                     dir(xcode + "/iOS DeviceSupport/18.0", 9 * gb, days: 400)]),
+    ])]),
+    dir(fakeHome + "/Library/Caches", 5 * gb, [dir(fakeHome + "/Library/Caches/Homebrew", 3 * gb),
+                                               dir(fakeHome + "/Library/Caches/com.example.big", 2 * gb)]),
+])
+let downloads = dir(fakeHome + "/Downloads", 3 * gb, [dir(fakeHome + "/Downloads/old-project", 3 * gb, days: 400)])
+let fakeReport = StorageReport(date: now, duration: 1, home: fakeHome,
+    roots: [dir(fakeHome, 33 * gb, [library, downloads])], largeFiles: [], installers: [], duplicateCandidates: [],
+    artifacts: [ProjectArtifact(path: fakeHome + "/Code/site/node_modules", kind: .nodeModules, size: gb,
+                                modified: now.addingTimeInterval(-90 * 86_400))],
+    protectedPaths: [fakeHome + "/Library/Mail"], fileCount: 100)
+var fakeInventory = StorageInventory()
+fakeInventory.runtimes = runtimes
+fakeInventory.devices = devices
+let advice = StorageAdvisor(report: fakeReport, inventory: fakeInventory, duplicates: [], disk: nil, now: now).suggestions()
+let adviceByID = Dictionary(uniqueKeysWithValues: advice.map { ($0.id, $0) })
+check(adviceByID["derivedData"]?.reclaimable == 12 * gb && adviceByID["derivedData"]?.safety == .safe
+      && adviceByID["derivedData"]?.items.first?.title == "App", "DerivedData is safe to clear and named by project")
+check(adviceByID["deviceSupport"]?.reclaimable == 9 * gb, "device support keeps the most recent version per platform")
+check(StorageAdvisor.deviceModel("iPhone17,2 27.2.1 (24B156)") == "iPhone17,2" && StorageAdvisor.deviceModel("17.0 (21A329)") == ""
+      && StorageAdvisor.deviceModel("iPad13,10 27.0.1 (24A446)") == "iPad13,10", "device support folders group by device model")
+check(adviceByID["packageCaches"]?.items.first?.command == "brew cleanup --prune=all"
+      && adviceByID["appCaches"]?.reclaimable == 2 * gb, "tool caches use their own cleanup command and are not double counted")
+check(adviceByID["unavailableSimulators"]?.actions == [.copy("xcrun simctl delete unavailable")]
+      && adviceByID["runtimes"]?.items.map(\.title) == ["iOS 18.4"], "simulator cleanup targets unavailable devices and superseded runtimes")
+check(adviceByID["dependencies"]?.reclaimable == gb && adviceByID["oldDownloads"]?.safety == .personal,
+      "idle dependencies and old downloads are suggested with the right care level")
+check(advice.map(\.safety) == advice.map(\.safety).sorted() && fakeReport.isProtected(fakeHome + "/Library/Mail/V10"),
+      "suggestions are ordered safest first and protected folders are tracked")
+check(StorageAdvisor(report: fakeReport, inventory: fakeInventory, duplicates: [], disk: nil, now: now).areas().first?.id == "developer",
+      "breakdown separates developer data from other Library data")
+
+// Storage scanner on a disposable fixture (created in the temporary folder and removed afterwards).
+let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("MacPulseStorageCheck-\(getpid())").path
+try? FileManager.default.removeItem(atPath: fixture)
+func makeFile(_ relative: String, megabytes: Int, seed: UInt8) {
+    let path = fixture + "/" + relative
+    try! FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    var bytes = [UInt8](repeating: 0, count: megabytes << 20)
+    var state = UInt32(seed) &+ 1
+    for index in bytes.indices { state = state &* 1_664_525 &+ 1_013_904_223; bytes[index] = UInt8(truncatingIfNeeded: state >> 24) }
+    FileManager.default.createFile(atPath: path, contents: Data(bytes))
+}
+makeFile("Documents/movie.mov", megabytes: 21, seed: 1)
+makeFile("Downloads/movie copy.mov", megabytes: 21, seed: 1)
+makeFile("Downloads/Setup.dmg", megabytes: 6, seed: 2)
+makeFile("Code/site/node_modules/lib/index.js", megabytes: 2, seed: 3)
+makeFile("Library/Caches/cache.bin", megabytes: 21, seed: 1)
+check(link(fixture + "/Documents/movie.mov", fixture + "/Documents/hardlink.mov") == 0, "fixture hard link")
+check(clonefile(fixture + "/Downloads/Setup.dmg", fixture + "/Documents/Setup clone.dmg", 0) == 0, "fixture APFS clone")
+let fixtureReport = scanSync(StorageScanner(home: fixture), roots: [fixture])
+let fixtureRoot = fixtureReport.entry(at: fixture)
+let expectedBytes: UInt64 = (21 * 3 + 6 * 2 + 2) << 20
+check(fixtureRoot.map { $0.size >= expectedBytes && $0.size < expectedBytes + 2_000_000 } == true,
+      "allocated size counts a hard-linked file once")
+check(fixtureReport.artifacts.map(\.kind) == [.nodeModules] && fixtureReport.artifacts.first?.project == fixture + "/Code/site",
+      "node_modules is found inside a project")
+check(ProjectArtifact(path: "/p/App/build/DerivedData-mac", kind: .xcodeBuild, size: 0, modified: nil).project == "/p/App"
+      && fixtureReport.isUserFile(fixture + "/Documents/movie.mov") && !fixtureReport.isUserFile(fixture + "/Code/.git/pack")
+      && !fixtureReport.isUserFile(fixture + "/Library/Caches/cache.bin"), "project names skip build folders; hidden and Library files are not user files")
+check(Set(fixtureReport.installers.map(\.name)) == ["Setup.dmg", "Setup clone.dmg"], "installers in user folders are listed")
+check(fixtureReport.entry(at: fixture + "/Library/Caches")?.size ?? 0 >= 21 << 20,
+      "nested folders are retained and looked up by path")
+let fixtureDuplicates = DuplicateFinder.find(fixtureReport.duplicateCandidates)
+check(fixtureDuplicates.count == 1 && fixtureDuplicates[0].files.count == 2
+      && fixtureDuplicates[0].reclaimable >= 21 << 20,
+      "duplicates in user folders are confirmed by content; Library copies and hard links are excluded")
+let clonePrivate = DuplicateFinder.privateSize(fixture + "/Documents/Setup clone.dmg")
+check(clonePrivate != nil && clonePrivate! < 1 << 20, "an APFS clone reports almost no private storage")
+try? FileManager.default.removeItem(atPath: fixture)
+
+// Live read-only scan of a small real folder, compared with du.
+let logs = NSHomeDirectory() + "/Library/Logs"
+let liveScan = scanSync(StorageScanner(), roots: [logs])
+let du = Process()
+let duPipe = Pipe()
+du.executableURL = URL(fileURLWithPath: "/usr/bin/du")
+du.arguments = ["-sk", logs]
+du.standardOutput = duPipe
+du.standardError = FileHandle.nullDevice
+try! du.run()
+let duOutput = String(decoding: duPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+du.waitUntilExit()
+let duBytes = Double(duOutput.split(separator: "\t").first.flatMap { Double($0) } ?? 0) * 1024
+let scanned = Double(liveScan.roots.first?.size ?? 0)
+check(duBytes > 0 && abs(scanned - duBytes) <= max(duBytes * 0.05, 4_000_000),
+      "live scan of ~/Library/Logs agrees with du (\(Int(scanned)) vs \(Int(duBytes)) bytes)")
+check(SystemSampler.readDisk().map { $0.usable >= $0.available && $0.used <= $0.total } == true,
+      "live disk reading includes purgeable space consistently")
 
 // Read-only smoke checks on the real Mac. No process names or readings are persisted.
 let system = SystemSampler()

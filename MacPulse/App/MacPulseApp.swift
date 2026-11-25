@@ -11,11 +11,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct MacPulseApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var monitor = MonitorStore()
+    @StateObject private var storage = StorageStore()
     @AppStorage("menuBarMode") private var menuBarMode = MenuBarMode.alerts
 
     var body: some Scene {
         Window("Mac Pulse", id: "dashboard") {
-            ContentView(monitor: monitor)
+            ContentView(monitor: monitor, storage: storage)
                 .frame(minWidth: 850, minHeight: 650)
         }
         .defaultSize(width: 1160, height: 850)
@@ -57,6 +58,7 @@ struct SettingsView: View {
     @Binding var menuBarMode: MenuBarMode
     @AppStorage(AlertNotifier.enabledKey) private var notify = true
     @AppStorage("cpuAlertThreshold") private var cpuThreshold = 85.0
+    @AppStorage("storageAlertThreshold") private var storageThreshold = 10.0
     @State private var notificationsDenied = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
@@ -97,7 +99,10 @@ struct SettingsView: View {
                     Text("85% for a minute").tag(85.0)
                     Text("95% for a minute").tag(95.0)
                 }
-                Text("Mac Pulse also alerts on elevated memory pressure lasting 30 seconds, serious or critical thermal state (macOS reports a category, not a temperature), and less than 10 GB of free storage. Each kind notifies at most once every 30 minutes unless it becomes critical.")
+                Picker("Alert when available storage is below", selection: $storageThreshold) {
+                    ForEach(AlertMonitor.storageLimitChoices, id: \.self) { Text("\(Int($0)) GB").tag($0) }
+                }
+                Text("Mac Pulse also alerts on elevated memory pressure lasting 30 seconds and serious or critical thermal state (macOS reports a category, not a temperature). Available storage includes purgeable space, as in Finder; the storage alert becomes critical below a fifth of the threshold. Each kind notifies at most once every 30 minutes unless it becomes critical.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section {
@@ -156,6 +161,10 @@ struct MenuPanel: View {
             Divider()
             if monitor.alerts.contains(where: { $0.kind.involvesProcesses }) {
                 Button("Investigate in Processes") { open(.processes) }
+                    .buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
+                Button("Open Dashboard") { open(.overview) }.frame(maxWidth: .infinity)
+            } else if monitor.alerts.contains(where: { $0.kind == .storage }) {
+                Button("Review Storage") { open(.storage) }
                     .buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
                 Button("Open Dashboard") { open(.overview) }.frame(maxWidth: .infinity)
             } else {

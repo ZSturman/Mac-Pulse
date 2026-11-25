@@ -60,8 +60,14 @@ struct MemoryReading {
 
 struct DiskReading {
     let total: UInt64
+    /// Free right now.
     let available: UInt64
-    var usedPercent: Double { total > 0 ? 100 * Double(total - min(total, available)) / Double(total) : 0 }
+    /// Space macOS can free on demand (for example cloud-backed files and caches). Finder counts it as available.
+    var purgeable: UInt64 = 0
+    /// What Finder and System Settings report as available.
+    var usable: UInt64 { min(total, available + purgeable) }
+    var used: UInt64 { total - usable }
+    var usedPercent: Double { total > 0 ? 100 * Double(used) / Double(total) : 0 }
 }
 
 struct SystemSnapshot {
@@ -110,6 +116,11 @@ struct HistoryPoint: Identifiable {
 enum MetricFormat {
     static func bytes(_ bytes: UInt64) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .memory)
+    }
+
+    /// Disk sizes in decimal units, matching Finder and System Settings › Storage.
+    static func disk(_ bytes: UInt64) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
     }
 
     static func percent(_ value: Double?) -> String {

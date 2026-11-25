@@ -1,6 +1,6 @@
 # Mac Pulse
 
-A native macOS app that helps you understand what your CPU and memory are doing, with a live dashboard, menu bar monitor, and desktop widget.
+A native macOS app that helps you understand what your CPU, memory, and storage are doing, with a live dashboard, storage advisor, menu bar monitor, and desktop widget.
 
 Built with SwiftUI, Swift Charts, and WidgetKit. No Python installation, accounts, third-party runtime dependencies, or network service required.
 
@@ -10,8 +10,10 @@ Built with SwiftUI, Swift Charts, and WidgetKit. No Python installation, account
 - Memory usage and pressure, with app, wired, and compressed RAM explained.
 - Five-minute charts of actual readings collected while the app runs.
 - Processes searchable by process name, app name, or PID, sortable by CPU or resident memory.
+- Background task audit with launch agent status, live resource use, Python script or module, and configured triggers.
 - Fading highlights for processes that climb into or within the top five.
-- Swap, home-volume storage, uptime, and thermal state for context.
+- Swap, available storage, uptime, and thermal state for context.
+- Storage page: what fills the disk (including what System Settings calls System Data), ranked cleanup suggestions with steps, large and old files, and confirmed duplicates. Read-only; you do the removing.
 - Alerts for sustained high CPU, memory pressure, thermal pressure, and low storage: a notification plus a menu bar item that appears only while something needs attention.
 - Optional always-on menu bar readout and open-at-login.
 - Small, medium, and large desktop widgets showing their sample time.
@@ -43,7 +45,7 @@ open "$HOME/Applications/Mac Pulse.app"
 2. Right-click the desktop → **Edit Widgets**, or open Notification Center → Edit Widgets.
 3. Search for **Mac Pulse**.
 4. Drag a small, medium, or large widget onto the desktop or into Notification Center.
-5. Click the widget to open the live dashboard.
+5. Click the widget to open the live dashboard. On medium and large widgets, click **Background Tasks** to open the audit directly.
 
 **Widgets are snapshots.** Each independently measures this Mac when WidgetKit requests an update, including when the app is quit. It requests its next update after 15 minutes; macOS may defer it. The sample time is visible. The app's interval does not affect widgets. See Apple's [widget refresh guidance](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date).
 
@@ -55,7 +57,20 @@ The extension is compiled, embedded, signed, and registered. Its sampling APIs a
 
 **Processes** lists accessible individual processes, including helpers. Switch CPU/Memory sorting to find the largest consumers. Search filters the rows while keeping their rank in the full list. In Processes and Overview, a mint highlight and an upward arrow show when a process climbs into or within the top five between live samples.
 
-Select a row to see its app, parent process, PID, and executable path when available. App attribution uses the executable’s app bundle first, then walks the live parent process chain for helpers outside the bundle. A process can be unattributed if it has no identifiable app bundle or its original parent has exited. The app is read-only and does not terminate processes.
+Select a row to see its app, parent process, PID, and executable path when available. For accessible Python processes owned by your account, the detail can also show the script or module, with inline code and additional arguments omitted. App attribution uses the executable’s app bundle first, then walks the live parent process chain for helpers outside the bundle. A process can be unattributed if it has no identifiable app bundle or its original parent has exited.
+
+**Background Tasks** scans when opened and when you click **Refresh**. It checks launch agent files in `~/Library/LaunchAgents` and `/Library/LaunchAgents` and reads services visible in the current login session. **Running** means a PID was present when scanned. **Loaded · idle** means a service was loaded and had no PID. **Plist only** means a configuration file exists and the login session did not report that label. For running jobs, CPU and resident memory update from the process sampler and describe the listed PID. Select a row to see its executable, Python target, launch triggers, and configuration path, where available.
+
+Use **Open Login Items & Extensions** to review macOS background permissions, including items outside this audit. To stop a running process, use its PID in **Activity Monitor** and choose **Quit**. Jobs configured to stay alive can restart after quitting. Use the owning app’s settings or Login Items & Extensions when you want to change future background activity. Mac Pulse is read-only. [Apple’s Activity Monitor guide](https://support.apple.com/guide/activity-monitor/quit-a-process-actmntr1002/mac)
+
+**Storage** shows available space the way Finder counts it (free plus purgeable) and, after you click **Scan Storage**, measures your home folder, apps, `/Library`, caches and logs, swap, Homebrew, macOS asset downloads, and your temporary-items folder. A scan reads file sizes and dates with `fts` (as `du` does); it does not open cloud placeholders, so nothing is downloaded from iCloud. On an Apple silicon Mac with about 6 million files it takes under a minute. Results stay in memory until you quit.
+
+- **Suggestions** groups specific cleanups by care level: *Safe to clear* (rebuilt or downloaded again automatically: Xcode DerivedData, simulator clones left by parallel tests, old device symbols, package-manager caches, project build output, app caches, logs, installers), *Review first* (unused simulators and runtimes, idle `node_modules`/virtual environments, AI models, container disks, apps not opened in 6 months, large app data), *Your files* (duplicates, large files untouched for a year, old downloads, Messages/Mail/Photos settings), and *Managed by macOS* (purgeable space, swap, temporary items, Time Machine snapshots). Expand one for steps, the items involved, **Show in Finder**, and the tool's own cleanup command where one exists (copied for you to paste into Terminal).
+- **Breakdown** groups everything measured into areas labelled with the System Settings category they usually count toward, then lets you browse into any folder. "Not itemized" is the used space a scan can't attribute: the macOS volume, snapshots, protected folders, other users, and clone sharing.
+- **Large & Old** lists files of 100 MB or more with last-changed and Spotlight last-opened dates.
+- **Duplicates** confirms identical files of 20 MB or more in your own folders by content (SHA-256; files over 2 GB by sampled blocks) and counts APFS clones as freeing almost nothing.
+
+macOS may ask to let Mac Pulse read Desktop, Documents, Downloads, and other apps’ data during the first scan. Mail, Messages, Safari, the Trash, and device backups need **Full Disk Access**; without it they are listed as not measured. Sizes are allocated bytes, so the totals can differ slightly from System Settings, which also counts snapshots and the system volume. `macpulse://storage/scan` opens the page and starts a scan.
 
 **How to read your Mac** explains the metrics and widget setup. **Settings** changes the requested app interval, menu bar visibility, alerts, and open-at-login; choices persist locally.
 
@@ -66,9 +81,9 @@ Select a row to see its app, parent process, PID, and executable path when avail
 | CPU | Overall CPU averages at least 85% over a minute (75% or 95% in Settings) | The one-minute average falls 10 points below the threshold |
 | Memory | macOS memory pressure is Elevated for 30 seconds, or High (immediately) | Pressure is Normal for 30 seconds |
 | Heat | macOS thermal state is Serious or Critical | It stays below Serious for 30 seconds |
-| Storage | Less than 10 GB free on the home volume (critical below 2 GB) | At least 15 GB is free |
+| Storage | Less than 10 GB available, counting purgeable space as Finder does (5, 20, or 50 GB in Settings); critical below a fifth of that | Available space is 1.5× the threshold |
 
-Each new alert posts one notification. A kind does not notify again for 30 minutes unless it becomes critical. Click the notification to open the dashboard (Processes for CPU, memory, and heat). By default the menu bar item appears only while an alert is active. It shows the most important alert (for example `CPU 93%`), and its panel explains each alert, lists the top three processes, and links to the dashboard. While a CPU, memory, or heat alert is active, Mac Pulse samples processes even with the window closed so it can show what is responsible. macOS exposes a thermal *category*, not temperatures or per-app energy, so "heat" means macOS-reported thermal pressure. macOS asks for notification permission on first launch.
+Each new alert posts one notification. A kind does not notify again for 30 minutes unless it becomes critical. Click the notification to open the dashboard (Processes for CPU, memory, and heat; Storage for low storage). By default the menu bar item appears only while an alert is active. It shows the most important alert (for example `CPU 93%`), and its panel explains each alert, lists the top three processes, and links to the dashboard. While a CPU, memory, or heat alert is active, Mac Pulse samples processes even with the window closed so it can show what is responsible. macOS exposes a thermal *category*, not temperatures or per-app energy, so "heat" means macOS-reported thermal pressure. macOS asks for notification permission on first launch.
 
 Close the window to keep monitoring. Open it again from the Dock, from an alert, or from the menu bar (if set to Always). While the dashboard window is closed, minimized, or covered, Mac Pulse skips process enumeration and stops redrawing, so its own CPU use stays low; graph history keeps recording. Quit with **Command-Q** to stop app sampling. Turn on **Settings → Open at login** to monitor all the time; macOS may ask you to approve it under General → Login Items.
 
@@ -88,12 +103,12 @@ Close the window to keep monitoring. Open it again from the Dock, from an alert,
 | Memory pressure | macOS `kern.memorystatus_vm_pressure_level`. Unavailable if the OS denies or does not provide it. |
 | Process memory | Resident RAM, potentially including shared pages. Different from Activity Monitor's physical-footprint column; rows should not be summed to match system memory. |
 | Swap | `vm.swapusage`; allocated swap may remain after pressure subsides. |
-| Storage | Free space on the home volume; Finder may additionally count purgeable space. |
+| Storage | Available = free + purgeable on the home volume (`volumeAvailableCapacityForImportantUsage`), matching Finder. Disk sizes use decimal units like Finder; memory uses binary units. |
 | Thermal state / uptime | `ProcessInfo`; thermal state is a category, not a temperature sensor. |
 
 Readings may differ from Activity Monitor due to sampling times, rounding, and definitions. Protected or exited processes are omitted and counted. Kernel-provided process names can be shortened. System CPU includes work from processes the app cannot inspect.
 
-The process CPU timebase follows Apple's [task accounting implementation](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/kern/bsd_kern.c). The app uses platform APIs, with no shell polling or privileged helper.
+Live sampling uses platform APIs. The background audit runs `launchctl list` once per scan and reads local launch agent configurations, with no privileged helper. [Apple’s process CPU accounting implementation](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/kern/bsd_kern.c)
 
 ## Architecture and privacy
 
@@ -101,7 +116,7 @@ The process CPU timebase follows Apple's [task accounting implementation](https:
 
 `MacPulse/Core` contains shared calculations and sampling, compiled into both targets. `MacPulse/Widget` independently samples aggregate statistics and provides one real timeline entry. This avoids shared files, App Groups, a running helper, and developer-account setup for local use.
 
-The app is unsandboxed to inspect accessible processes; the widget is sandboxed. Neither uses network access, root privileges, Accessibility access, Full Disk Access, or stored process logs. WidgetKit manages its rendered snapshots separately.
+The app is unsandboxed to inspect accessible processes. The sandboxed widget shows aggregate readings and links to the app for task details. Neither uses network access, root privileges, Accessibility access, or stored process logs. Full Disk Access is optional and only lets a storage scan measure protected folders. Storage scans never delete, move, or upload anything. WidgetKit manages its rendered snapshots separately.
 
 ## Development
 
@@ -118,7 +133,7 @@ The generated project is included. Open `MacPulse.xcodeproj` and select the **Ma
 ./scripts/test-widget-sandbox.sh
 ```
 
-Expected: `BUILD SUCCEEDED`, `PASS: 52 core checks`, and a sandbox probe `PASS`. The CPU check performs about 0.2 seconds of bounded work in the test process and compares with `getrusage`. The sandbox probe uses a temporary signed test app under `build/`. Neither controls other processes or replaces UI/widget-host validation.
+Expected output includes `BUILD SUCCEEDED`, `PASS: 60 core checks`, and a sandbox probe `PASS`. The CPU check performs about 0.2 seconds of bounded work in the test process and compares with `getrusage`. The sandbox probe uses a temporary signed test app under `build/`. Neither controls other processes or replaces UI/widget-host validation.
 
 Builds reuse `build/DerivedData-mac`. App output: `build/DerivedData-mac/Build/Products/Debug/Mac Pulse.app` (`CONFIGURATION=Release ./scripts/build.sh` builds the optimized copy that `run.sh` installs). Test output: `build/CoreChecks`. Both are ignored by Git.
 

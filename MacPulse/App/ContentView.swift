@@ -2,12 +2,15 @@ import AppKit
 import SwiftUI
 
 enum MonitorPage: String, CaseIterable, Identifiable {
-    case overview = "Overview", processes = "Processes", guide = "How to read your Mac"
+    case overview = "Overview", processes = "Processes", storage = "Storage",
+         background = "Background Tasks", guide = "How to read your Mac"
     var id: String { rawValue }
     var icon: String {
         switch self {
         case .overview: return "square.grid.2x2"
         case .processes: return "list.bullet.rectangle"
+        case .storage: return "internaldrive"
+        case .background: return "clock.arrow.circlepath"
         case .guide: return "book.closed"
         }
     }
@@ -15,6 +18,7 @@ enum MonitorPage: String, CaseIterable, Identifiable {
 
 struct ContentView: View {
     @ObservedObject var monitor: MonitorStore
+    @ObservedObject var storage: StorageStore
     @State private var page: MonitorPage? = .overview
     @State private var selectedProcess: ProcessReading?
     @Environment(\.openWindow) private var openWindow
@@ -50,10 +54,12 @@ struct ContentView: View {
             Group {
                 switch page ?? .overview {
                 case .overview:
-                    DashboardView(monitor: monitor, showProcesses: { page = .processes },
+                    DashboardView(monitor: monitor, showProcesses: { page = .processes }, showStorage: { page = .storage },
                                   showDetails: { selectedProcess = $0 })
                 case .processes:
                     ProcessesView(monitor: monitor, showDetails: { selectedProcess = $0 })
+                case .storage: StorageView(storage: storage)
+                case .background: BackgroundTasksView(monitor: monitor)
                 case .guide: GuideView()
                 }
             }
@@ -86,7 +92,15 @@ struct ContentView: View {
         .onChange(of: monitor.requestedPage) { showRequestedPage() }
         .onOpenURL { url in
             guard url.scheme == "macpulse" else { return }
-            page = url.host == "processes" ? .processes : .overview
+            switch url.host {
+            case "processes": page = .processes
+            case "storage":
+                page = .storage
+                // macpulse://storage/scan starts a read-only scan (for Shortcuts or a link).
+                if url.path == "/scan" && !storage.phase.isRunning { storage.scan() }
+            case "background": page = .background
+            default: page = .overview
+            }
             openWindow(id: "dashboard")
             NSApp.activate(ignoringOtherApps: true)
         }

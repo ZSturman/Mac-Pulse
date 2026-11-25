@@ -53,9 +53,10 @@ struct AlertMonitor {
     static let cpuClearMargin = 10.0
     static let memoryOnset: TimeInterval = 30
     static let settleTime: TimeInterval = 30
+    /// Default alert threshold for available storage (including space macOS can purge).
     static let storageLimit: UInt64 = 10_000_000_000
-    static let storageClearLimit: UInt64 = 15_000_000_000
-    static let storageCriticalLimit: UInt64 = 2_000_000_000
+    /// Choices offered in Settings, in gigabytes.
+    static let storageLimitChoices: [Double] = [5, 10, 20, 50]
     static let notificationCooldown: TimeInterval = 30 * 60
 
     private enum Condition {
@@ -77,13 +78,16 @@ struct AlertMonitor {
     }
 
     /// Updates `alerts` and returns the alerts that should be announced now.
-    mutating func update(with snapshot: SystemSnapshot, at time: TimeInterval, cpuThreshold: Double) -> [SystemAlert] {
+    /// `storageThreshold`: alert when available storage falls below this many bytes. The alert clears above
+    /// 1.5× the threshold and becomes critical below a fifth of it.
+    mutating func update(with snapshot: SystemSnapshot, at time: TimeInterval, cpuThreshold: Double,
+                         storageThreshold: UInt64 = storageLimit) -> [SystemAlert] {
         var next = Dictionary(uniqueKeysWithValues: alerts.map { ($0.kind, $0) })
         resolve(.cpu, cpuCondition(snapshot, at: time, threshold: cpuThreshold, active: next[.cpu] != nil),
                 onset: 0, settle: 0, at: time, into: &next)
         resolve(.memory, memoryCondition(snapshot), onset: Self.memoryOnset, settle: Self.settleTime, at: time, into: &next)
         resolve(.thermal, thermalCondition(snapshot), onset: 0, settle: Self.settleTime, at: time, into: &next)
-        resolve(.storage, storageCondition(snapshot, active: next[.storage] != nil), onset: 0, settle: 0, at: time, into: &next)
+        resolve(.storage, storageCondition(snapshot, threshold: storageThreshold, active: next[.storage] != nil), onset: 0, settle: 0, at: time, into: &next)
 
         let previous = Dictionary(uniqueKeysWithValues: alerts.map { ($0.kind, $0) })
         alerts = AlertKind.allCases.compactMap { next[$0] }
@@ -177,13 +181,14 @@ struct AlertMonitor {
         }
     }
 
-    private func storageCondition(_ snapshot: SystemSnapshot, active: Bool) -> Condition {
+    private func storageCondition(_ snapshot: SystemSnapshot, threshold: UInt64, active: Bool) -> Condition {
         guard let disk = snapshot.disk else { return .unknown }
-        guard disk.available < (active ? Self.storageClearLimit : Self.storageLimit) else { return .absent }
-        let free = MetricFormat.bytes(disk.available)
-        return .present(SystemAlert(kind: .storage, isCritical: disk.available < Self.storageCriticalLimit,
-            title: "Storage is almost full",
-            message: "Only \(free) is free on your home volume. Apps and macOS updates can fail when the disk fills up.",
+        guard disk.usable < (active ? threshold / 2 * 3 : threshold) else { return .absent }
+        let free = MetricFormat.disk(disk.usable)
+        let critical = disk.usable < threshold / 5
+        return .present(SystemAlert(kind: .storage, isCritical: critical,
+            title: critical ? "Your Mac is out of storage" : "Storage is almost full",
+            message: "Only \(free) is available (\(MetricFormat.percent(disk.usedPercent)) used). Apps and macOS updates can fail when the disk fills up. Open Mac Pulse › Storage to see what is using space.",
             shortText: "Disk \(free)"))
     }
 }

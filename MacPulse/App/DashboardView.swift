@@ -3,6 +3,7 @@ import SwiftUI
 struct DashboardView: View {
     @ObservedObject var monitor: MonitorStore
     var showProcesses: () -> Void
+    var showStorage: () -> Void
     var showDetails: (ProcessReading) -> Void
     @State private var order: ProcessOrder = .cpu
 
@@ -33,8 +34,12 @@ struct DashboardView: View {
                 HStack(alignment: .top, spacing: 18) {
                     systemCard("Swap used", icon: "arrow.left.arrow.right", value: snapshot?.swapUsed.map(MetricFormat.bytes) ?? "—",
                                detail: "Disk space used as extra memory")
-                    systemCard("Storage available", icon: "internaldrive", value: snapshot?.disk.map { MetricFormat.bytes($0.available) } ?? "—",
-                               detail: "On your home volume")
+                    Button(action: showStorage) {
+                        systemCard("Storage available", icon: "internaldrive", value: snapshot?.disk.map { MetricFormat.disk($0.usable) } ?? "—",
+                                   detail: snapshot?.disk.map { "\(MetricFormat.percent($0.usedPercent)) used · See what’s using it →" } ?? "On your home volume")
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open Storage to see what is using space")
                     systemCard("System uptime", icon: "clock", value: snapshot.map { MetricFormat.uptime($0.uptime) } ?? "—",
                                detail: "Thermal state: \(snapshot?.thermal ?? "—")")
                 }

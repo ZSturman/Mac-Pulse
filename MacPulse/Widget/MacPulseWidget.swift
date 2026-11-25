@@ -119,6 +119,12 @@ struct PulseWidgetView: View {
                 Text("Sampled")
                 Text(snapshot.date, style: .time)
                 Spacer(minLength: 0)
+                if family != .systemSmall, let url = URL(string: "macpulse://background") {
+                    Link(destination: url) {
+                        Label("Background Tasks", systemImage: "arrow.up.right")
+                    }
+                    .font(.caption.weight(.medium))
+                }
             }.font(.system(size: 9)).foregroundStyle(.secondary)
         }
         .widgetURL(URL(string: "macpulse://overview"))

@@ -177,6 +177,7 @@ struct ProcessRow: View {
 struct ProcessDetailsView: View {
     let process: ProcessReading
     @Environment(\.dismiss) private var dismiss
+    @State private var pythonTarget: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -207,15 +208,30 @@ struct ProcessDetailsView: View {
                     Text(process.executablePath ?? "Unavailable")
                         .font(.callout.monospaced()).textSelection(.enabled)
                 }
+                if let pythonTarget {
+                    GridRow(alignment: .top) {
+                        Text("Python target").foregroundStyle(.secondary)
+                        Text(pythonTarget).font(.callout.monospaced()).textSelection(.enabled)
+                    }
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
             HStack {
+                activityMonitorButton
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
         .padding(24)
         .frame(width: 480, alignment: .leading)
+        .task(id: process.id) {
+            guard let executable = process.executablePath, PythonInvocation.isInterpreter(executable) else { return }
+            let identity = process.id
+            let target = await Task.detached(priority: .utility) {
+                PythonInvocation.liveTarget(process: identity, executable: executable)
+            }.value
+            if !Task.isCancelled { pythonTarget = target }
+        }
     }
 
     private var parent: String {
