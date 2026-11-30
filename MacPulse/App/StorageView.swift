@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum StorageTab: String, CaseIterable, Identifiable {
-    case suggestions = "Suggestions", breakdown = "Breakdown", large = "Large & Old", duplicates = "Duplicates"
+    case suggestions = "Suggestions", breakdown = "Breakdown", large = "Large & Old", duplicates = "Duplicates", history = "History"
     var id: String { rawValue }
 }
 
@@ -72,25 +72,29 @@ struct StorageView: View {
             VStack(alignment: .leading, spacing: 18) {
                 header
                 capacityCard
-                if storage.report == nil {
-                    if storage.phase.isRunning { progressCard } else { introCard }
+                if storage.phase.isRunning { progressCard }
+                protectedBanner
+                Picker("Section", selection: $tab) {
+                    ForEach(StorageTab.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .accessibilityIdentifier("storageTabs")
+                if tab == .history {
+                    StorageHistorySection(storage: storage)
+                } else if storage.report == nil {
+                    if !storage.phase.isRunning { introCard }
                 } else {
-                    if storage.phase.isRunning { progressCard }
-                    protectedBanner
-                    Picker("Section", selection: $tab) {
-                        ForEach(StorageTab.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden()
                     switch tab {
                     case .suggestions: SuggestionsSection(storage: storage)
                     case .breakdown: BreakdownSection(storage: storage)
                     case .large: LargeFilesSection(storage: storage)
                     case .duplicates: DuplicatesSection(storage: storage)
+                    case .history: EmptyView()
                     }
                 }
                 HStack(spacing: 5) {
                     Image(systemName: "lock.shield")
-                    Text("Mac Pulse only reads sizes and dates (and file contents to confirm duplicates). It never deletes, moves, or uploads anything; results stay in memory until you quit.")
+                    Text("Scanning only reads sizes and dates (and file contents to confirm duplicates). Nothing is cleaned until you review and confirm it; files go to the Trash, which Mac Pulse never empties. Nothing is uploaded.")
                 }.font(.caption2).foregroundStyle(.secondary)
             }
             .padding(26)
@@ -98,6 +102,9 @@ struct StorageView: View {
             .frame(maxWidth: .infinity)
         }
         .onAppear { storage.refreshDisk() }
+        .sheet(isPresented: Binding(get: { storage.cleanup != nil }, set: { if !$0 { storage.dismissCleanup() } })) {
+            CleanupSheet(storage: storage)
+        }
     }
 
     private var header: some View {
@@ -113,6 +120,8 @@ struct StorageView: View {
             } else {
                 Button(storage.report == nil ? "Scan Storage" : "Scan Again", systemImage: "magnifyingglass") { storage.scan() }
                     .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("scanStorage")
+                    .disabled(storage.cleanup != nil)
             }
         }
     }
@@ -188,8 +197,12 @@ struct StorageView: View {
                     Text("Measuring… \(storage.progress.files.formatted()) files, \(MetricFormat.disk(storage.progress.bytes))")
                         .font(.callout.weight(.medium)).monospacedDigit()
                     if let fraction { ProgressView(value: fraction) } else { ProgressView() }
-                    Text("Progress compares measured bytes with space in use; macOS itself, snapshots, and protected folders aren’t counted, so it may finish early.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    if !storage.progress.active.isEmpty {
+                        Text("Still measuring: \(storage.progress.active.prefix(4).map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))\(storage.progress.active.count > 4 ? " and \(storage.progress.active.count - 4) more" : "")")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Text("If a folder stays here, macOS may be waiting for you to allow access in a permission prompt. Progress compares measured bytes with space in use, so it may finish early.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 case .inventory:
                     Text("Checking simulators, Time Machine snapshots, and when apps were last opened…").font(.callout.weight(.medium))
                     ProgressView()
@@ -284,6 +297,23 @@ private struct SuggestionsSection: View {
                     }
                 }
             }
+            let safeItems = storage.candidates.filter(\.selectedByDefault)
+            if !safeItems.isEmpty {
+                HStack(spacing: 12) {
+                    Image(systemName: "sparkles").foregroundStyle(.green)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Clean up rebuildable data").font(.callout.weight(.semibold))
+                        Text("Review \(safeItems.count) item\(safeItems.count == 1 ? "" : "s") (about \(MetricFormat.disk(safeItems.reduce(0) { $0 + $1.estimatedSize }))) before anything happens. Items in use, open apps, and recent changes are protected.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Button("Review Cleanup…") { storage.reviewCleanup(storage.candidates) }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("reviewAllCleanup")
+                }
+                .padding(14)
+                .background(.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            }
             if suggestions.isEmpty {
                 ContentUnavailableView("No cleanup suggestions", systemImage: "checkmark.circle",
                                        description: Text("Nothing large stood out. Check Breakdown to browse everything that was measured."))
@@ -295,7 +325,8 @@ private struct SuggestionsSection: View {
                         Label(safety.title, systemImage: safety.icon).font(.headline).foregroundStyle(safety.color)
                         ForEach(group) { suggestion in
                             // The largest safe cleanup starts open so its steps are visible right away.
-                            SuggestionCard(suggestion: suggestion, expanded: suggestion.id == suggestions.first?.id)
+                            SuggestionCard(suggestion: suggestion, cleanup: storage.candidates(for: suggestion.id),
+                                           review: storage.reviewCleanup, expanded: suggestion.id == suggestions.first?.id)
                         }
                     }
                 }
@@ -306,6 +337,9 @@ private struct SuggestionsSection: View {
 
 private struct SuggestionCard: View {
     let suggestion: StorageSuggestion
+    /// Items Mac Pulse can clean for this suggestion (empty when it stays manual).
+    let cleanup: [CleanupCandidate]
+    let review: ([CleanupCandidate]) -> Void
     @State var expanded = false
 
     var body: some View {
@@ -344,18 +378,26 @@ private struct SuggestionCard: View {
                             }.font(.callout)
                         }
                     }
-                    if !suggestion.actions.isEmpty {
-                        HStack {
-                            ForEach(suggestion.actions, id: \.self) { action in
-                                Button(action.title) { perform(action) }
-                                    .help(actionHelp(action))
-                            }
+                    HStack {
+                        if !cleanup.isEmpty {
+                            Button(cleanup.contains { !$0.method.isRecoverable } ? "Clean Up…" : "Move to Trash…") { review(cleanup) }
+                                .buttonStyle(.borderedProminent)
+                                .help("Review exactly what will happen before anything changes")
                         }
+                        ForEach(suggestion.actions, id: \.self) { action in
+                            Button(action.title) { perform(action) }
+                                .help(actionHelp(action))
+                        }
+                    }
+                    if cleanup.isEmpty && suggestion.safety != .automatic {
+                        Text("Mac Pulse leaves this one to you, because only you can tell what is still needed.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     if !suggestion.items.isEmpty {
                         VStack(spacing: 0) {
                             ForEach(suggestion.items) { item in
-                                ItemRow(item: item)
+                                ItemRow(item: item, cleanup: item.path.flatMap { path in cleanup.first { $0.path == path && $0.method == .trash } },
+                                        review: review)
                                 Divider()
                             }
                         }
@@ -382,6 +424,8 @@ private struct SuggestionCard: View {
 
 private struct ItemRow: View {
     let item: SuggestionItem
+    var cleanup: CleanupCandidate?
+    var review: ([CleanupCandidate]) -> Void = { _ in }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -398,6 +442,11 @@ private struct ItemRow: View {
             if let path = item.path {
                 Button { reveal(path) } label: { Image(systemName: "magnifyingglass.circle") }
                     .buttonStyle(.borderless).help("Show in Finder")
+            }
+            if let cleanup {
+                Button { review([cleanup]) } label: { Image(systemName: "trash") }
+                    .buttonStyle(.borderless).help("Review moving this item to the Trash")
+                    .accessibilityLabel("Move \(item.title) to Trash")
             }
         }
         .font(.callout)

@@ -1,0 +1,165 @@
+import XCTest
+
+/// Drives the real Debug app. Storage cleanup runs only against a disposable fixture
+/// (`-MacPulseStorageFixture`), whose Trash is a folder inside the fixture.
+final class MacPulseUITests: XCTestCase {
+    private var fixture: URL!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        fixture = FileManager.default.temporaryDirectory.appendingPathComponent("MacPulseUIFixture-\(UUID().uuidString)")
+        // Cleanup is offered only when its suggestion is shown, and the DerivedData suggestion starts at 200 MB.
+        let derived = fixture.appendingPathComponent("Library/Developer/Xcode/DerivedData")
+        try write(derived.appendingPathComponent("OldProject-abcdefghijklmnopqrstuvwxyz/Index/data.bin"), megabytes: 110, daysOld: 10)
+        try write(derived.appendingPathComponent("ActiveProject-abcdefghijklmnopqrstuvwxyz/Index/data.bin"), megabytes: 110, daysOld: 0)
+        try write(fixture.appendingPathComponent("Documents/notes.bin"), megabytes: 2, daysOld: 10)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: fixture)
+    }
+
+    private func write(_ url: URL, megabytes: Int, daysOld: Double) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 3, count: megabytes << 20).write(to: url)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-daysOld * 86_400)], ofItemAtPath: url.path)
+    }
+
+    private func launch(_ extra: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        // Fixture runs keep settings in a separate test suite that starts empty (see AppSettings), so the Storage page
+        // opens on Suggestions. Argument-domain values apply to this run only and can't be changed from the UI,
+        // so they are used only for settings a test doesn't change. Notifications stay off so tests post nothing.
+        app.launchArguments = ["-MacPulseStorageFixture", fixture.path, "-alertNotifications", "NO"] + extra
+        app.launch()
+        return app
+    }
+
+    private func openStorage(_ app: XCUIApplication) {
+        app.staticTexts["Storage"].firstMatch.click()
+        XCTAssertTrue(app.buttons["scanStorage"].waitForExistence(timeout: 5), "Storage page opens from the sidebar")
+    }
+
+    func testDashboardCardOpensStorage() {
+        let app = launch()
+        app.staticTexts["Overview"].firstMatch.click()
+        let card = app.buttons["dashboardStorageCard"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.click()
+        XCTAssertTrue(app.buttons["scanStorage"].waitForExistence(timeout: 5), "the dashboard storage card opens Storage")
+        // CPU and memory monitoring still render on the overview.
+        app.staticTexts["Overview"].firstMatch.click()
+        XCTAssertTrue(app.staticTexts["CPU"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Memory"].exists)
+    }
+
+    func testURLOpensStorage() {
+        let app = launch()
+        app.staticTexts["Processes"].firstMatch.click()
+        app.open(URL(string: "macpulse://storage")!)
+        XCTAssertTrue(app.buttons["scanStorage"].waitForExistence(timeout: 5), "the notification route opens Storage")
+    }
+
+    func testScanReviewAndMoveFixtureToTrash() throws {
+        let app = launch()
+        openStorage(app)
+        app.buttons["scanStorage"].click()
+        let review = app.buttons["reviewAllCleanup"]
+        XCTAssertTrue(review.waitForExistence(timeout: 60), "a scan of the fixture offers cleanup")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "value BEGINSWITH 'Review 2 items ('")).firstMatch.exists,
+                      "the banner counts both DerivedData projects")
+        review.click()
+        let confirm = app.buttons["confirmCleanup"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 30))
+        let enabled = NSPredicate(format: "isEnabled == true")
+        expectation(for: enabled, evaluatedWith: confirm)
+        waitForExpectations(timeout: 30)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "value CONTAINS 'may be in use'")).firstMatch.exists,
+                      "the recently changed project is shown as protected")
+        confirm.click()
+        XCTAssertTrue(app.staticTexts["Cleanup finished"].waitForExistence(timeout: 30))
+
+        let derived = fixture.appendingPathComponent("Library/Developer/Xcode/DerivedData")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: derived.appendingPathComponent("OldProject-abcdefghijklmnopqrstuvwxyz").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: derived.appendingPathComponent("ActiveProject-abcdefghijklmnopqrstuvwxyz").path),
+                      "the active project was protected")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.appendingPathComponent("Documents/notes.bin").path),
+                      "personal files are untouched")
+        let trashed = try FileManager.default.contentsOfDirectory(atPath: fixture.appendingPathComponent(".FakeTrash").path)
+        XCTAssertEqual(trashed.count, 1)
+        XCTAssertTrue(trashed[0].hasPrefix("OldProject-"))
+
+        app.buttons["Done"].click()
+        // Wait for the sheet to close before using the page behind it.
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: confirm)
+        waitForExpectations(timeout: 10)
+        let historyTab = app.radioButtons["History"]
+        historyTab.click()
+        XCTAssertEqual(historyTab.value as? Int, 1, "the History tab is selected")
+        XCTAssertTrue(app.staticTexts["Cleanup history"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "value CONTAINS 'to Trash'")).firstMatch.exists,
+                      "the cleanup is recorded in history")
+    }
+
+    func testStorageAlertShowsMenuBarAndOpensStorage() {
+        // A threshold above any real disk makes the storage alert active immediately (this run only).
+        let app = launch(["-storageAlertThreshold", "100000", "-menuBarMode", "alerts"])
+        let item = app.statusItems.firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 15), "an active storage alert inserts the menu bar item")
+        item.click()
+        let review = app.buttons["Review Storage"]
+        XCTAssertTrue(review.waitForExistence(timeout: 5), "the menu bar panel offers Review Storage")
+        review.click()
+        XCTAssertTrue(app.buttons["scanStorage"].waitForExistence(timeout: 5), "Review Storage opens the Storage page")
+    }
+
+    func testRunningXcodeBlocksDerivedDataCleanup() {
+        // The fixture's simulated process list says xcodebuild is running.
+        let app = launch(["-MacPulseFixtureRunning", "xcodebuild"])
+        openStorage(app)
+        app.buttons["scanStorage"].click()
+        let review = app.buttons["reviewAllCleanup"]
+        XCTAssertTrue(review.waitForExistence(timeout: 60))
+        review.click()
+        let blocked = app.staticTexts.containing(NSPredicate(format: "value CONTAINS 'Quit Xcode first'")).firstMatch
+        XCTAssertTrue(blocked.waitForExistence(timeout: 30), "the review explains that Xcode must quit first")
+        XCTAssertFalse(app.buttons["confirmCleanup"].isEnabled, "nothing can be cleaned while its tool runs")
+        app.buttons["Cancel"].click()
+        let derived = fixture.appendingPathComponent("Library/Developer/Xcode/DerivedData")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: derived.appendingPathComponent("OldProject-abcdefghijklmnopqrstuvwxyz").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.appendingPathComponent(".FakeTrash").path))
+    }
+
+    /// Settings in fixture runs go to a separate test suite, so this never changes the installed app's settings.
+    func testThresholdSettingUpdatesStoragePageAndPersists() {
+        var app = launch()
+        openStorage(app)
+        XCTAssertTrue(thresholdText(app, "10").waitForExistence(timeout: 5), "a fresh test suite starts at the 10 GB default")
+
+        app.typeKey(",", modifierFlags: .command)
+        var picker = app.popUpButtons["storageAlertThreshold"]
+        if !picker.waitForExistence(timeout: 5) { print("TREE-SETTINGS\n" + app.debugDescription) }
+        XCTAssertTrue(picker.exists, "Settings shows the storage threshold picker")
+        XCTAssertEqual(picker.label, "Alert when available storage is below", "VoiceOver hears what the picker controls")
+        XCTAssertEqual(picker.value as? String, "10 GB")
+        picker.click()
+        app.menuItems["20 GB"].click()
+        XCTAssertEqual(picker.value as? String, "20 GB")
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(thresholdText(app, "20").waitForExistence(timeout: 5), "the Storage page follows the new threshold")
+
+        app.terminate()
+        app = launch(["-MacPulseKeepTestSettings", "YES"])
+        openStorage(app)
+        XCTAssertTrue(thresholdText(app, "20").waitForExistence(timeout: 5), "the threshold persists across launches")
+        app.typeKey(",", modifierFlags: .command)
+        picker = app.popUpButtons["storageAlertThreshold"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertEqual(picker.value as? String, "20 GB")
+    }
+
+    private func thresholdText(_ app: XCUIApplication, _ gigabytes: String) -> XCUIElement {
+        app.staticTexts.containing(NSPredicate(format: "value CONTAINS %@", "below \(gigabytes) GB")).firstMatch
+    }
+}

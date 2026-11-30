@@ -10,17 +10,20 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) {
     }
 }
 func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.001 }
-/// Keeps this file synchronous while running a scan, which is async.
-func scanSync(_ scanner: StorageScanner, roots: [String]) -> StorageReport {
-    final class Box: @unchecked Sendable { var report: StorageReport? }
-    let box = Box()
+/// Keeps this file synchronous while running async work.
+final class SyncBox<T>: @unchecked Sendable { var value: T? }
+func runSync<T>(_ operation: @escaping @Sendable () async -> T) -> T {
+    let box = SyncBox<T>()
     let done = DispatchSemaphore(value: 0)
     Task.detached {
-        box.report = await scanner.scan(roots: roots)
+        box.value = await operation()
         done.signal()
     }
     done.wait()
-    return box.report!
+    return box.value!
+}
+func scanSync(_ scanner: StorageScanner, roots: [String]) -> StorageReport {
+    runSync { await scanner.scan(roots: roots) }
 }
 
 let before = CPUCounters(user: 100, system: 20, idle: 200, nice: 0)
@@ -306,6 +309,201 @@ check(fixtureDuplicates.count == 1 && fixtureDuplicates[0].files.count == 2
 let clonePrivate = DuplicateFinder.privateSize(fixture + "/Documents/Setup clone.dmg")
 check(clonePrivate != nil && clonePrivate! < 1 << 20, "an APFS clone reports almost no private storage")
 try? FileManager.default.removeItem(atPath: fixture)
+
+// Cleanup planning: only allowlisted, regenerable locations; personal data never becomes a candidate.
+let planned = CleanupPlanner.candidates(report: fakeReport, inventory: fakeInventory, now: now)
+let plannedGroups = Set(planned.map(\.group))
+check(plannedGroups.isSubset(of: ["derivedData", "testDevices", "projectBuilds", "deviceSupport", "simulatorCaches",
+                                  "unavailableSimulators", "packageCaches", "appCaches", "logs"]),
+      "cleanup candidates come only from regenerable groups (no downloads, duplicates, models, or app data)")
+check(planned.contains { $0.group == "derivedData" && $0.title == "App" && $0.method == .trash }
+      && planned.filter { $0.group == "deviceSupport" }.map { ($0.path as NSString).lastPathComponent } == ["18.0"]
+      && planned.contains { $0.method == .command(.homebrewCleanup) }
+      && planned.contains { $0.method == .command(.deleteUnavailableSimulators) },
+      "planner offers DerivedData, superseded device symbols, and official commands")
+let shownCandidates = CleanupPlanner.shown(planned, suggestions: advice)
+check(shownCandidates.contains { $0.group == "derivedData" }
+      && shownCandidates.allSatisfy { candidate in advice.contains { $0.id == candidate.group } }
+      && CleanupPlanner.shown(planned, suggestions: []).isEmpty,
+      "cleanup is offered only for groups whose suggestion is shown")
+let appCache = planned.filter { $0.group == "appCaches" }
+check(appCache.count == 1 && appCache[0].title == "com.example.big" && !appCache[0].selectedByDefault
+      && appCache[0].blockers.first?.isRunning(in: RunningSet(bundleIDs: ["com.example.big"])) == true
+      && CleanupPlanner.isBundleIdentifier("com.example.App")
+      && !CleanupPlanner.isBundleIdentifier("Homebrew") && !CleanupPlanner.isBundleIdentifier("a..b"),
+      "app caches need a bundle-identifier folder name (so the owning app can be checked)")
+check(CleanupCommand.allCases.allSatisfy { !$0.arguments.contains { $0.contains("/") } },
+      "cleanup commands take only constant arguments, never paths")
+let spliced = fakeReport.updating(rescanned: [], removed: [xcode + "/DerivedData/App-abcdefghijklmnopqrstuvwxyz"])
+check(spliced.size(at: fakeHome) == 21 * gb && spliced.size(at: xcode + "/DerivedData") == 0
+      && spliced.artifacts.count == 1, "removing a cleaned folder updates every ancestor size")
+check(CommandResolver.isTrustedExecutable("/bin/sleep") && !CommandResolver.isTrustedExecutable("/etc/hosts"),
+      "only regular executables owned by root or you, not writable by others, can run")
+
+// Cleanup execution on a disposable fixture. A fake Trash inside the fixture is used for all but one item.
+let cleanHome = FileManager.default.temporaryDirectory.appendingPathComponent("MacPulseCleanupCheck-\(getpid())").path
+try? FileManager.default.removeItem(atPath: cleanHome)
+let fakeTrash = cleanHome + "/.FakeTrash"
+let derived = cleanHome + "/Library/Developer/Xcode/DerivedData"
+func put(_ relative: String, kilobytes: Int = 64, daysOld: Double = 3) {
+    let path = cleanHome + "/" + relative
+    try! FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    FileManager.default.createFile(atPath: path, contents: Data(repeating: 7, count: kilobytes * 1024))
+    let old = Date().addingTimeInterval(-daysOld * 86_400)
+    try! FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: path)
+}
+for name in ["Old-a", "Old-b", "Old-c", "Gone-x", "Changes-x", "FailMe-x", "Blocked-x"] { put("Library/Developer/Xcode/DerivedData/\(name)/f.bin") }
+put("Library/Developer/Xcode/DerivedData/Active-x/f.bin", daysOld: 0)
+put("Library/Developer/Xcode/DerivedData/Kept-x/f.bin")
+put("Library/Developer/Xcode/DerivedData/Kept-x/KEEP", kilobytes: 0)
+put("Important/notes.txt")
+try! FileManager.default.createSymbolicLink(atPath: derived + "/Linked-x", withDestinationPath: cleanHome + "/Important")
+put("Locked/Item/f.bin")
+put("RealTrash/f.bin", kilobytes: 4)
+chmod(cleanHome + "/Locked", 0o555)
+try! FileManager.default.createDirectory(atPath: fakeTrash, withIntermediateDirectories: true)
+
+func derivedCandidate(_ name: String, idle: TimeInterval = 86_400, blockers: [ProcessBlocker] = [.xcode],
+                      parent: String = derived) -> CleanupCandidate {
+    CleanupCandidate(group: "derivedData", title: name, detail: "", method: .trash, path: parent + "/" + name,
+                     allowedParent: parent, estimatedSize: 65_536, modified: nil, minimumIdle: idle, consequence: "",
+                     blockers: blockers, selectedByDefault: true)
+}
+let fakeTrasher: @Sendable (URL) throws -> URL? = { url in
+    if url.lastPathComponent == "FailMe-x" { throw CocoaError(.fileWriteNoPermission) }
+    let destination = URL(fileURLWithPath: fakeTrash).appendingPathComponent(url.lastPathComponent + "-" + UUID().uuidString)
+    try FileManager.default.moveItem(at: url, to: destination)
+    return destination
+}
+let cleanupGuard = CleanupGuard(home: cleanHome)
+let idle = RunningSet()
+func guardCheck(_ candidate: CleanupCandidate, running: RunningSet = RunningSet(), previous: CleanupCheck? = nil) -> CleanupCheck {
+    runSync { await cleanupGuard.check(candidate, running: running, now: Date(), previous: previous) }
+}
+check(guardCheck(derivedCandidate("Old-a")).isAllowed && guardCheck(derivedCandidate("Old-a")).size >= 65_536,
+      "an idle regenerable folder is allowed and measured now")
+check(guardCheck(derivedCandidate("Active-x")).refusal?.contains("in use") == true, "recently changed folders are protected as in use")
+check(guardCheck(derivedCandidate("Linked-x")).refusal?.contains("symbolic link") == true, "symbolic links are never followed or moved")
+check(guardCheck(derivedCandidate("Kept-x")).refusal?.contains("KEEP") == true, "a KEEP file protects a folder")
+check(guardCheck(derivedCandidate("Item", idle: 0, blockers: [], parent: cleanHome + "/Locked")).refusal?.contains("permission") == true,
+      "missing write permission is reported before trying")
+check(guardCheck(derivedCandidate("Blocked-x"), running: RunningSet(names: ["xcodebuild"])).refusal == "Quit Xcode first.",
+      "a running related tool blocks cleanup")
+check(guardCheck(CleanupCandidate(group: "x", title: "", detail: "", method: .trash, path: derived + "/../../Important",
+                                  allowedParent: derived, estimatedSize: 0, modified: nil, minimumIdle: 0, consequence: "",
+                                  blockers: [], selectedByDefault: true)).refusal?.contains("standard form") == true
+      && guardCheck(derivedCandidate("notes.txt", idle: 0, parent: "/private/etc")).refusal != nil,
+      "paths outside the covered folder or the home folder are refused")
+
+// Preview, then change the world before running: one item vanishes, one changes, one fails to move.
+let batch = ["Old-a", "Old-b", "Gone-x", "Changes-x", "FailMe-x"].map { derivedCandidate($0, idle: 0) }
+let previews = Dictionary(uniqueKeysWithValues: batch.map { ($0.id, guardCheck($0)) })
+try! FileManager.default.removeItem(atPath: derived + "/Gone-x")
+FileManager.default.createFile(atPath: derived + "/Changes-x/new.bin", contents: Data(repeating: 1, count: 4096))
+let executor = CleanupExecutor(home: cleanHome, running: { RunningSet() }, trash: fakeTrasher,
+                               resolve: { _ in nil }, freeSpace: { 1_000 })
+let batchRun = runSync { await executor.run(batch, previews: previews) }
+let outcomes = batchRun.items.map(\.outcome)
+check(outcomes == [.movedToTrash, .movedToTrash, .skipped, .skipped, .failed]
+      && !FileManager.default.fileExists(atPath: derived + "/Old-a") && FileManager.default.fileExists(atPath: derived + "/Changes-x")
+      && FileManager.default.fileExists(atPath: derived + "/FailMe-x"),
+      "revalidation skips vanished and changed items; a failure doesn't stop the rest (\(outcomes))")
+check(batchRun.items[2].message?.contains("no longer exists") == true && batchRun.items[3].message?.contains("changed since") == true
+      && batchRun.movedToTrash >= 2 * 65_536 && batchRun.reclaimed == 0,
+      "results explain skips and count Trash moves separately from reclaimed space")
+
+// Cancelling stops before the next item.
+put("Library/Developer/Xcode/DerivedData/C1-x/f.bin"); put("Library/Developer/Xcode/DerivedData/C2-x/f.bin")
+put("Library/Developer/Xcode/DerivedData/C3-x/f.bin")
+let cancelItems = ["C1-x", "C2-x", "C3-x"].map { derivedCandidate($0, idle: 0) }
+let cancelled = runSync { () -> CleanupRun in
+    let task = Task { await executor.run(cancelItems, previews: [:]) { index, _ in
+        if index == 1 { withUnsafeCurrentTask { $0?.cancel() } }
+    } }
+    return await task.value
+}
+check(cancelled.items.map(\.outcome) == [.movedToTrash, .movedToTrash, .cancelled]
+      && FileManager.default.fileExists(atPath: derived + "/C3-x"), "cancelling leaves remaining items untouched")
+
+// Commands: interruption, timeout, failure, and a missing tool.
+func commandCandidate(_ command: CleanupCommand) -> CleanupCandidate {
+    CleanupCandidate(group: "packageCaches", title: command.display, detail: "", method: .command(command), path: cleanHome + "/Important",
+                     allowedParent: cleanHome + "/Important", estimatedSize: 0, modified: nil, minimumIdle: 0, consequence: "",
+                     blockers: command.blockers, selectedByDefault: true)
+}
+func commandExecutor(_ executable: String, _ arguments: [String], timeout: TimeInterval = 60) -> CleanupExecutor {
+    CleanupExecutor(home: cleanHome, running: { RunningSet() }, trash: fakeTrasher,
+                    resolve: { _ in ResolvedCommand(executable: executable, arguments: arguments, environment: [:]) },
+                    freeSpace: { nil }, commandTimeout: timeout)
+}
+let started = Date()
+let interrupted = runSync { () -> CleanupRun in
+    let task = Task { await commandExecutor("/bin/sleep", ["30"]).run([commandCandidate(.npmCacheClean)], previews: [:]) }
+    try? await Task.sleep(for: .milliseconds(500))
+    task.cancel()
+    return await task.value
+}
+check(interrupted.items.first?.outcome == .interrupted && Date().timeIntervalSince(started) < 10, "stopping terminates a running command")
+let preStarted = Date()
+let preCancelled = runSync { () -> (CommandRunner.Status, String) in
+    let task = Task { () -> (CommandRunner.Status, String) in
+        withUnsafeCurrentTask { $0?.cancel() }
+        let result = await CommandRunner.run(ResolvedCommand(executable: "/bin/sleep", arguments: ["30"], environment: [:]), timeout: 60)
+        return (result.status, result.output)
+    }
+    return await task.value
+}
+check(preCancelled.0 == .interrupted && Date().timeIntervalSince(preStarted) < 10,
+      "a stop that arrives just before a command launches still terminates it")
+let timedOut = runSync { await commandExecutor("/bin/sleep", ["30"], timeout: 0.5).run([commandCandidate(.uvCacheClean)], previews: [:]) }
+check(timedOut.items.first?.outcome == .interrupted && timedOut.items.first?.message?.contains("Stopped after") == true,
+      "a command that runs too long is stopped")
+let failedCommand = runSync { await commandExecutor("/usr/bin/false", []).run([commandCandidate(.goCleanCache)], previews: [:]) }
+let missingTool = runSync { await executor.run([commandCandidate(.homebrewCleanup)], previews: [:]) }
+check(failedCommand.items.first?.outcome == .failed && missingTool.items.first?.outcome == .skipped
+      && missingTool.items.first?.message?.contains("brew cleanup --prune=all") == true,
+      "failed commands and missing tools are reported, with the command to run by hand")
+
+// One real Move to Trash of a 4 KB fixture, then that exact Trash item is removed again.
+let realExecutor = CleanupExecutor(home: cleanHome, running: { RunningSet() }, freeSpace: { nil })
+let realRun = runSync { await realExecutor.run([derivedCandidate("f.bin", idle: 0, blockers: [], parent: cleanHome + "/RealTrash")], previews: [:]) }
+let trashed = realRun.items.first?.trashPath
+check(realRun.items.first?.outcome == .movedToTrash && trashed?.contains("/.Trash/") == true
+      && trashed.map { FileManager.default.fileExists(atPath: $0) } == true, "a real Move to Trash lands in your Trash")
+if let trashed, trashed.contains("/.Trash/"), (trashed as NSString).lastPathComponent.hasPrefix("f") {
+    try? FileManager.default.removeItem(atPath: trashed)
+}
+chmod(cleanHome + "/Locked", 0o755)
+try? FileManager.default.removeItem(atPath: cleanHome)
+
+// History: hourly disk samples, growth detection, persistence.
+var trend = StorageHistoryData()
+let t0 = Date(timeIntervalSince1970: 2_000_000_000)
+check(StorageTrends.record(DiskReading(total: 100, available: 50), into: &trend, now: t0)
+      && !StorageTrends.record(DiskReading(total: 100, available: 49), into: &trend, now: t0.addingTimeInterval(600))
+      && StorageTrends.record(DiskReading(total: 100, available: 48), into: &trend, now: t0.addingTimeInterval(3700)),
+      "disk samples are recorded at most hourly")
+let growing = [LocationSample(date: t0, source: .check, sizes: ["/a": 10 * gb, "/a/b": 2 * gb, "/steady": 5 * gb]),
+               LocationSample(date: t0.addingTimeInterval(2 * 86_400), source: .check,
+                              sizes: ["/a": 14 * gb, "/a/b": 6 * gb, "/steady": 5 * gb])]
+let findings = StorageTrends.growth(growing, now: t0.addingTimeInterval(2 * 86_400))
+check(findings.map(\.key) == ["/a/b"] && StorageTrends.change(of: "/a", in: growing, over: 86_400) == Int64(4 * gb),
+      "fast growth is flagged at the most specific folder; steady folders are not")
+let storeURL = FileManager.default.temporaryDirectory.appendingPathComponent("MacPulseHistoryCheck-\(getpid()).json")
+let historyFile = JSONFileStore<StorageHistoryData>(url: storeURL)
+trend.cleanups = [batchRun]
+try! historyFile.save(trend)
+let reloaded = historyFile.load()
+let permissions = (try? FileManager.default.attributesOfItem(atPath: storeURL.path)[.posixPermissions] as? Int) ?? 0
+check(reloaded?.disk.count == 2 && reloaded?.cleanups.first?.items.count == 5 && permissions == 0o600,
+      "history and the cleanup log persist privately (0600)")
+try? FileManager.default.removeItem(at: storeURL)
+let cost = runSync { () -> MeasurementCost? in
+    let start = MeasurementCost.Usage.now()
+    _ = await StorageScanner().scan(roots: [NSHomeDirectory() + "/Library/Logs"])
+    return MeasurementCost.between(start, MeasurementCost.Usage.now())
+}
+check(cost.map { $0.cpuSeconds >= 0 && $0.wallSeconds > 0 && $0.peakMemory > 0 } == true, "measurement cost is readable")
 
 // Live read-only scan of a small real folder, compared with du.
 let logs = NSHomeDirectory() + "/Library/Logs"

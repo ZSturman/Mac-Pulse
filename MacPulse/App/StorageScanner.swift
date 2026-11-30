@@ -31,6 +31,23 @@ struct StorageEntry: Sendable, Identifiable {
     }
 }
 
+extension StorageEntry {
+    /// A copy with the descendant at `target` replaced (or removed when nil), with ancestor sizes adjusted.
+    /// Targets that were not retained (folded into smaller items) leave the entry unchanged.
+    func replacing(_ target: String, with replacement: StorageEntry?) -> StorageEntry {
+        guard target.hasPrefix(path == "/" ? "/" : path + "/") else { return self }
+        guard let index = children.firstIndex(where: { $0.path == target || target.hasPrefix($0.path + "/") }) else { return self }
+        let old = children[index]
+        let updated = old.path == target ? replacement : old.replacing(target, with: replacement)
+        var copy = self
+        copy.size = copy.size - min(copy.size, old.size) + (updated?.size ?? 0)
+        copy.fileCount = max(0, copy.fileCount - old.fileCount + (updated?.fileCount ?? 0))
+        if let updated { copy.children[index] = updated } else { copy.children.remove(at: index) }
+        copy.children.sort { $0.size > $1.size }
+        return copy
+    }
+}
+
 struct StorageFile: Sendable, Identifiable, Hashable {
     let path: String
     /// Allocated bytes on disk.
@@ -120,6 +137,24 @@ struct StorageReport: Sendable {
         return !relative.hasPrefix("Library/") && !relative.split(separator: "/").contains { $0.hasPrefix(".") }
     }
 
+    /// The report after cleanup: rescanned folders replace their old measurements and removed items disappear.
+    func updating(rescanned: [StorageEntry], removed: [String]) -> StorageReport {
+        func isRemoved(_ path: String) -> Bool { removed.contains { path == $0 || path.hasPrefix($0 + "/") } }
+        var roots = self.roots
+        for entry in rescanned {
+            roots = roots.map { $0.path == entry.path ? entry : $0.replacing(entry.path, with: entry) }
+        }
+        for path in removed {
+            roots = roots.map { $0.replacing(path, with: nil) }
+        }
+        return StorageReport(date: date, duration: duration, home: home, roots: roots,
+                             largeFiles: largeFiles.filter { !isRemoved($0.path) },
+                             installers: installers.filter { !isRemoved($0.path) },
+                             duplicateCandidates: duplicateCandidates.filter { !isRemoved($0.path) },
+                             artifacts: artifacts.filter { !isRemoved($0.path) },
+                             protectedPaths: protectedPaths, fileCount: fileCount)
+    }
+
     func isProtected(_ path: String) -> Bool {
         protectedPaths.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
@@ -142,6 +177,8 @@ struct ScanContext: OptionSet, Sendable {
 struct ScanProgress: Sendable {
     var files = 0
     var bytes: UInt64 = 0
+    /// Top-level folders still being measured. A folder that stays here may be waiting for a macOS privacy prompt.
+    var active: [String] = []
 }
 
 /// Measures disk use without changing anything. Reads only file metadata (lstat), never file contents,
@@ -162,7 +199,8 @@ final class StorageScanner: @unchecked Sendable {
     ]
 
     /// Levels below each root that are measured in parallel before switching to a sequential walk.
-    private let splitDepth = 4
+    /// 0 walks each root sequentially, which is slower but far cheaper for background measurements.
+    private let splitDepth: Int
     private let home: String
     private let onProgress: @Sendable (ScanProgress) -> Void
     private let lock = NSLock()
@@ -174,14 +212,16 @@ final class StorageScanner: @unchecked Sendable {
     private var duplicateCandidates: [StorageFile] = []
     private var artifacts: [ProjectArtifact] = []
     private var protectedPaths: [String] = []
+    private var active = Set<String>()
 
     private struct FileKey: Hashable {
         let device: Int32
         let inode: UInt64
     }
 
-    init(home: String = NSHomeDirectory(), onProgress: @escaping @Sendable (ScanProgress) -> Void = { _ in }) {
+    init(home: String = NSHomeDirectory(), parallel: Bool = true, onProgress: @escaping @Sendable (ScanProgress) -> Void = { _ in }) {
         self.home = home
+        splitDepth = parallel ? 4 : 0
         self.onProgress = onProgress
     }
 
@@ -205,10 +245,14 @@ final class StorageScanner: @unchecked Sendable {
     func scan(roots: [String]) async -> StorageReport {
         let start = Date()
         let measured = await withTaskGroup(of: (Int, StorageEntry?).self) { group in
+            var results = [StorageEntry?](repeating: nil, count: roots.count)
+            if splitDepth == 0 {
+                for (index, root) in roots.enumerated() { results[index] = await measureRoot(root) }
+                return results.compactMap { $0 }
+            }
             for (index, root) in roots.enumerated() {
                 group.addTask { (index, await self.measureRoot(root)) }
             }
-            var results = [StorageEntry?](repeating: nil, count: roots.count)
             for await (index, entry) in group { results[index] = entry }
             return results.compactMap { $0 }
         }
@@ -277,6 +321,8 @@ final class StorageScanner: @unchecked Sendable {
 
     /// Lists a folder and measures its subfolders concurrently, down to `splitDepth`.
     private func measure(_ frame: Frame, device: Int32, depth: Int) async -> StorageEntry {
+        if depth == 1 { setActive(frame.path, true) }
+        defer { if depth == 1 { setActive(frame.path, false) } }
         if depth >= splitDepth || !frame.context.isDisjoint(with: [.package, .artifact]) || Task.isCancelled {
             return walk(frame, device: device)
         }
@@ -487,6 +533,12 @@ final class StorageScanner: @unchecked Sendable {
         return entry
     }
 
+    private func setActive(_ path: String, _ isActive: Bool) {
+        lock.lock()
+        if isActive { active.insert(path) } else { active.remove(path) }
+        lock.unlock()
+    }
+
     private func markUnreadable(_ path: String) {
         lock.lock()
         protectedPaths.append(path)
@@ -498,6 +550,7 @@ final class StorageScanner: @unchecked Sendable {
         lock.lock()
         progress.files += pending.files
         progress.bytes += pending.bytes
+        progress.active = active.sorted()
         let now = Date()
         let snapshot: ScanProgress? = force || now.timeIntervalSince(lastReport) > 0.25 ? progress : nil
         if snapshot != nil { lastReport = now }

@@ -40,6 +40,7 @@ struct DashboardView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Open Storage to see what is using space")
+                    .accessibilityIdentifier("dashboardStorageCard")
                     systemCard("System uptime", icon: "clock", value: snapshot.map { MetricFormat.uptime($0.uptime) } ?? "—",
                                detail: "Thermal state: \(snapshot?.thermal ?? "—")")
                 }

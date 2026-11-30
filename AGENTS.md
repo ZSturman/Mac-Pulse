@@ -16,11 +16,12 @@ Native macOS CPU/memory monitor with a SwiftUI dashboard, menu bar panel, and Wi
 - `./scripts/run.sh`: build, install in `~/Applications`, open.
 - `./scripts/build.sh`: affected macOS app + embedded widget build, stable `build/DerivedData-mac`.
 - `./scripts/test.sh`: Swift core checks without UI or user-data changes.
+- `./scripts/test-ui.sh`: XCUITests of the Debug app against a disposable storage fixture (takes focus about a minute).
 - `./scripts/test-widget-sandbox.sh`: signed test app checks aggregate API access using the widget's App Sandbox entitlement; does not validate WidgetKit hosting.
 - `xcodegen generate`: regenerate after project.yml changes (XcodeGen is development-only).
 - Prefer native frameworks and no third-party runtime dependencies. Deployment target: macOS 14.
 - Keep sampling off the main thread, use monotonic elapsed time for process CPU, bound history, and treat inaccessible processes/failed metrics explicitly.
 - Never imply that a WidgetKit snapshot updates continuously. Do not fabricate future readings.
-- Preserve read-only operation: no process termination, cleanup, system changes, or remote telemetry. Keep secrets and local readings out of source control.
+- Preserve read-only operation everywhere except confirmed Storage cleanup: no process termination, system changes, or remote telemetry. Cleanup stays limited to the allowlisted regenerable locations and fixed commands in `StorageCleanup.swift`, needs explicit confirmation, revalidates each item just before acting, prefers Move to Trash, and never touches personal files, models, duplicates, or app data. Test it only on fixtures. Keep secrets and local readings out of source control.
 - Use cheapest useful checks; one stable DerivedData folder; scratch logs in `/tmp`.
 - Document signing and widget registration limitations. Delegate visual checks if reliable app capture is unavailable; do not fabricate screenshots.

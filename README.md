@@ -13,7 +13,7 @@ Built with SwiftUI, Swift Charts, and WidgetKit. No Python installation, account
 - Background task audit with launch agent status, live resource use, Python script or module, and configured triggers.
 - Fading highlights for processes that climb into or within the top five.
 - Swap, available storage, uptime, and thermal state for context.
-- Storage page: what fills the disk (including what System Settings calls System Data), ranked cleanup suggestions with steps, large and old files, and confirmed duplicates. Read-only; you do the removing.
+- Storage page: what fills the disk (including what System Settings calls System Data), ranked cleanup suggestions with steps, large and old files, confirmed duplicates, and confirmed cleanup of regenerable developer data and caches (Move to Trash, or the tool's own cleanup command). Nothing is removed without your review and confirmation.
 - Alerts for sustained high CPU, memory pressure, thermal pressure, and low storage: a notification plus a menu bar item that appears only while something needs attention.
 - Optional always-on menu bar readout and open-at-login.
 - Small, medium, and large desktop widgets showing their sample time.
@@ -66,11 +66,23 @@ Use **Open Login Items & Extensions** to review macOS background permissions, in
 **Storage** shows available space the way Finder counts it (free plus purgeable) and, after you click **Scan Storage**, measures your home folder, apps, `/Library`, caches and logs, swap, Homebrew, macOS asset downloads, and your temporary-items folder. A scan reads file sizes and dates with `fts` (as `du` does); it does not open cloud placeholders, so nothing is downloaded from iCloud. On an Apple silicon Mac with about 6 million files it takes under a minute. Results stay in memory until you quit.
 
 - **Suggestions** groups specific cleanups by care level: *Safe to clear* (rebuilt or downloaded again automatically: Xcode DerivedData, simulator clones left by parallel tests, old device symbols, package-manager caches, project build output, app caches, logs, installers), *Review first* (unused simulators and runtimes, idle `node_modules`/virtual environments, AI models, container disks, apps not opened in 6 months, large app data), *Your files* (duplicates, large files untouched for a year, old downloads, Messages/Mail/Photos settings), and *Managed by macOS* (purgeable space, swap, temporary items, Time Machine snapshots). Expand one for steps, the items involved, **Show in Finder**, and the tool's own cleanup command where one exists (copied for you to paste into Terminal).
+- **History** shows cleanups you ran (what moved to the Trash, what a command removed, what was skipped and why) and folders that tend to grow, measured once a day without a full scan.
 - **Breakdown** groups everything measured into areas labelled with the System Settings category they usually count toward, then lets you browse into any folder. "Not itemized" is the used space a scan can't attribute: the macOS volume, snapshots, protected folders, other users, and clone sharing.
 - **Large & Old** lists files of 100 MB or more with last-changed and Spotlight last-opened dates.
 - **Duplicates** confirms identical files of 20 MB or more in your own folders by content (SHA-256; files over 2 GB by sampled blocks) and counts APFS clones as freeing almost nothing.
 
 macOS may ask to let Mac Pulse read Desktop, Documents, Downloads, and other apps’ data during the first scan. Mail, Messages, Safari, the Trash, and device backups need **Full Disk Access**; without it they are listed as not measured. Sizes are allocated bytes, so the totals can differ slightly from System Settings, which also counts snapshots and the system volume. `macpulse://storage/scan` opens the page and starts a scan.
+
+### Cleaning up
+
+Only a fixed list of regenerable locations in your home folder can be cleaned from Mac Pulse: Xcode DerivedData projects, build output inside projects (`build`/`DerivedData*`, `.build`, Rust `target`, Gradle `build`, `.xcresult` bundles, which are not selected by default), superseded device-support symbols, preview, playground and simulator caches, package-manager caches, app caches in folders named by bundle identifier (not selected by default), and logs. Cleanup is offered only for suggestions that are shown, so small amounts aren't pushed. Personal files, duplicates, downloads, AI models, app data, apps, and backups stay manual: Mac Pulse shows them and opens Finder, nothing more.
+
+1. **Review Cleanup…** (all safe items) or a suggestion's **Move to Trash…** opens a review listing each exact path, its measured size and item count, and what happens afterwards. Each item is checked first; you can untick any.
+2. Items are refused (and can't be selected) when the owning tool is running (for example Xcode or `xcodebuild` for build data, Simulator for simulator caches, the app for its cache), when build data or logs changed in the last day (so active projects are protected), when a `KEEP` file marks them or their folder, or when they are symbolic links, sit under a linked folder, are on another volume, are owned by another user, or can't be moved.
+3. After you confirm, every item is checked again immediately before it is acted on; anything that changed since the review is skipped. Folders go to the **Trash**, so they are recoverable until you empty it — Mac Pulse never empties the Trash.
+4. **Cleanup commands** (`xcrun simctl --set testing delete all`, `--set previews delete all`, `delete unavailable`, `brew cleanup --prune=all`, `npm cache clean --force`, `uv cache clean`, `go clean -cache`) are permanent. They are marked orange, need a second confirmation, run without a shell with fixed arguments, are found only in standard locations, and stop after 20 minutes or when you click Stop.
+
+Space moved to the Trash is freed only when the Trash is emptied. APFS clones and hard links can free less than their listed size. Results and skipped items are recorded under **History** (stored in `~/Library/Application Support/Mac Pulse/storage-history.json`, readable only by you).
 
 **How to read your Mac** explains the metrics and widget setup. **Settings** changes the requested app interval, menu bar visibility, alerts, and open-at-login; choices persist locally.
 
@@ -116,7 +128,7 @@ Live sampling uses platform APIs. The background audit runs `launchctl list` onc
 
 `MacPulse/Core` contains shared calculations and sampling, compiled into both targets. `MacPulse/Widget` independently samples aggregate statistics and provides one real timeline entry. This avoids shared files, App Groups, a running helper, and developer-account setup for local use.
 
-The app is unsandboxed to inspect accessible processes. The sandboxed widget shows aggregate readings and links to the app for task details. Neither uses network access, root privileges, Accessibility access, or stored process logs. Full Disk Access is optional and only lets a storage scan measure protected folders. Storage scans never delete, move, or upload anything. WidgetKit manages its rendered snapshots separately.
+The app is unsandboxed to inspect accessible processes. The sandboxed widget shows aggregate readings and links to the app for task details. Neither uses network access, root privileges, Accessibility access, or stored process logs. Full Disk Access is optional and only lets a storage scan measure protected folders. Scans never delete, move, or upload anything; only a cleanup you confirm moves items to the Trash or runs a listed cleanup command. WidgetKit manages its rendered snapshots separately.
 
 ## Development
 
@@ -131,9 +143,12 @@ The generated project is included. Open `MacPulse.xcodeproj` and select the **Ma
 
 # Check aggregate APIs with the widget's App Sandbox entitlement.
 ./scripts/test-widget-sandbox.sh
+
+# UI tests of the Debug app (takes mouse and keyboard focus for about a minute).
+./scripts/test-ui.sh
 ```
 
-Expected output includes `BUILD SUCCEEDED`, `PASS: 60 core checks`, and a sandbox probe `PASS`. The CPU check performs about 0.2 seconds of bounded work in the test process and compares with `getrusage`. The sandbox probe uses a temporary signed test app under `build/`. Neither controls other processes or replaces UI/widget-host validation.
+Expected output includes `BUILD SUCCEEDED`, `PASS: 113 core checks`, a sandbox probe `PASS`, and `Executed 6 tests, with 0 failures`. Cleanup checks in both suites run only on disposable folders in the temporary directory with a fake Trash inside them. UI tests pass `-MacPulseStorageFixture <folder>` (Debug builds only; the Release binary contains none of this): the app then scans and cleans only that folder, uses a simulated process list (`-MacPulseFixtureRunning name,…`), runs no commands, and keeps settings in a separate `com.local.MacPulse.uitest` preferences suite cleared at each launch. The CPU check performs about 0.2 seconds of bounded work in the test process and compares with `getrusage`. The sandbox probe uses a temporary signed test app under `build/`. Neither controls other processes or replaces UI/widget-host validation.
 
 Builds reuse `build/DerivedData-mac`. App output: `build/DerivedData-mac/Build/Products/Debug/Mac Pulse.app` (`CONFIGURATION=Release ./scripts/build.sh` builds the optimized copy that `run.sh` installs). Test output: `build/CoreChecks`. Both are ignored by Git.
 

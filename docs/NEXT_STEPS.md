@@ -1,5 +1,22 @@
 # Mac Pulse continuation — November 14, 2026
 
+## Storage cleanup — November 30, 2026
+
+Storage can now act, within tight limits (README → *Cleaning up*). Files: `StorageCleanup.swift` (allowlisted planner, `CleanupGuard` revalidation, executor, fixed commands), `StorageCleanupView.swift` (review, progress, results, History tab), `StorageHistory.swift` (cleanup log, tracked-folder growth), `AppSettings.swift` (test-only preferences suite), UI tests in `Tests/UITests/`.
+
+UI-test failures found and fixed (causes, not weakened assertions):
+- Scan offered no cleanup: the fixture's DerivedData (6 MB) was under the scanner's 10 MB itemization threshold. Fixture issue; the fixture is now 220 MB.
+- Confirm button never enabled: the guard correctly refused DerivedData because `xcodebuild` (the test harness) counts as Xcode running. Fixture mode now uses a simulated process list; a new test proves a running `xcodebuild` blocks cleanup.
+- Settings picker not found: grouped-form pickers reached accessibility unlabeled (a VoiceOver bug). All four Settings pickers now carry labels.
+- History tab reverted to Suggestions: the `-storageTab` launch argument overrode every write. Removed; fixture runs use an isolated settings suite instead, which also stops tests changing the installed app's settings (the Debug and installed builds share a bundle ID).
+- Menu bar alert test: passed in every run this session; the one earlier failure did not recur.
+
+App fixes found during review: cleanup was offered for amounts too small to have a suggestion (tiles said "Safe to clear: Zero KB" while the banner offered a cleanup; review headings fell back to raw IDs). Candidates are now limited to shown suggestions. "Review 1 items" plural. A stop that arrived just before a command launched could let it run to completion.
+
+Verified: 113 core checks (including fixture cleanup with a fake Trash, cancellation, timeouts, symlinks, KEEP files, changed-since-review refusals); 6 UI tests, twice in a row; Debug and Release builds; widget sandbox probe; installed copy signature and widget registration; Release binary contains no fixture or test hooks. A read-only live dry run (scan, plan, pre-action checks; no executor) measured 682 GB in 5.5 M files in 30 s at 172 MB peak memory. It offered 153 items across DerivedData, project builds, package and app caches. 144 were correctly refused while Xcode was open, and one app cache while its app was running. No candidate was a personal file or outside the home folder.
+
+Not done, deliberately: no cleanup was run on real data. Unverified: a real Move to Trash and a real cleanup command from the installed app (try one small DerivedData project with Xcode quit), Finder-launched first scan privacy prompts, and Full Disk Access results. Running the UI tests writes AppKit window positions to the shared `com.local.MacPulse` domain (cosmetic).
+
 ## App Store viability — November 19, 2026
 
 Keep the current direct distribution. A signed App Sandbox probe could sample
@@ -24,7 +41,7 @@ Verified: 87 core checks, including a disposable fixture with a hard link, an AP
 
 Unverified: the first scan from a Finder-launched copy, which shows macOS folder-permission prompts; results with Full Disk Access granted; a storage notification firing (it needs available space under the threshold, or a temporarily raised threshold); clicking a storage notification to open Storage.
 
-Ideas: remember the last scan across launches (sizes only), "Move to Trash" for safe items if the read-only rule is relaxed, and per-project grouping of build output.
+Ideas: remember the last scan across launches (sizes only) and per-project grouping of build output. (Move to Trash for safe items shipped November 30.)
 
 ## Background task audit — November 22, 2026
 
@@ -104,7 +121,7 @@ For a code change, use the cheapest relevant check:
 ./scripts/test-widget-sandbox.sh
 ```
 
-Expected: 60 passing core checks, `BUILD SUCCEEDED`, then a sandbox probe `PASS`. Quit the running app before `./scripts/run.sh` to replace it.
+Expected: 113 passing core checks, `BUILD SUCCEEDED`, then a sandbox probe `PASS`. For UI or Storage changes also run `./scripts/test-ui.sh` (6 tests). Quit the running app before `./scripts/run.sh` to replace it.
 
 ## Known limitations and priorities
 

@@ -64,7 +64,7 @@ struct StorageInventory: Sendable {
     }
 
     /// simctl from the selected Xcode. Calling `xcrun` without Xcode would prompt to install tools, so it is avoided.
-    private static var simctlPath: String? {
+    static var simctlPath: String? {
         guard let data = run("/usr/bin/xcode-select", ["-p"]) else { return nil }
         let developer = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         let path = developer + "/usr/bin/simctl"

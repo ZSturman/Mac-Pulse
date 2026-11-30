@@ -11,7 +11,7 @@ final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
     private var center: UNUserNotificationCenter { .current() }
 
     static var isEnabled: Bool {
-        UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
+        AppSettings.defaults.object(forKey: enabledKey) as? Bool ?? true
     }
 
     func start() {

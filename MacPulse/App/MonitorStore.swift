@@ -30,7 +30,7 @@ final class MonitorStore: ObservableObject {
     private var samplingIncludesProcesses = false
 
     init() {
-        let saved = UserDefaults.standard.double(forKey: "sampleInterval")
+        let saved = AppSettings.defaults.double(forKey: "sampleInterval")
         interval = [1.0, 2.0, 5.0].contains(saved) ? saved : 2
         startSampling()
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -48,7 +48,7 @@ final class MonitorStore: ObservableObject {
     func setInterval(_ seconds: Double) {
         guard [1.0, 2.0, 5.0].contains(seconds), seconds != interval else { return }
         interval = seconds
-        UserDefaults.standard.set(seconds, forKey: "sampleInterval")
+        AppSettings.defaults.set(seconds, forKey: "sampleInterval")
         startSampling()
     }
 
@@ -87,17 +87,17 @@ final class MonitorStore: ObservableObject {
     }
 
     private var menuBarShowsReadings: Bool {
-        let mode = UserDefaults.standard.string(forKey: "menuBarMode").flatMap(MenuBarMode.init) ?? .alerts
+        let mode = AppSettings.defaults.string(forKey: "menuBarMode").flatMap(MenuBarMode.init) ?? .alerts
         return mode.isInserted(hasAlerts: !alerts.isEmpty)
     }
 
     private var cpuAlertThreshold: Double {
-        let saved = UserDefaults.standard.double(forKey: "cpuAlertThreshold")
+        let saved = AppSettings.defaults.double(forKey: "cpuAlertThreshold")
         return saved > 0 ? saved : 85
     }
 
     private var storageAlertThreshold: UInt64 {
-        let saved = UserDefaults.standard.double(forKey: "storageAlertThreshold")
+        let saved = AppSettings.defaults.double(forKey: "storageAlertThreshold")
         return saved > 0 ? UInt64(saved * 1_000_000_000) : AlertMonitor.storageLimit
     }
 

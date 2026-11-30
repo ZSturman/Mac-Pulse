@@ -12,11 +12,12 @@ struct MacPulseApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var monitor = MonitorStore()
     @StateObject private var storage = StorageStore()
-    @AppStorage("menuBarMode") private var menuBarMode = MenuBarMode.alerts
+    @AppStorage("menuBarMode", store: AppSettings.defaults) private var menuBarMode = MenuBarMode.alerts
 
     var body: some Scene {
         Window("Mac Pulse", id: "dashboard") {
             ContentView(monitor: monitor, storage: storage)
+                .defaultAppStorage(AppSettings.defaults)
                 .frame(minWidth: 850, minHeight: 650)
         }
         .defaultSize(width: 1160, height: 850)
@@ -32,6 +33,7 @@ struct MacPulseApp: App {
         MenuBarExtra(isInserted: Binding(get: { menuBarMode.isInserted(hasAlerts: !monitor.alerts.isEmpty) },
                                          set: { _ in })) {
             MenuPanel(monitor: monitor)
+                .defaultAppStorage(AppSettings.defaults)
         } label: {
             if let alert = monitor.alerts.first {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -49,6 +51,7 @@ struct MacPulseApp: App {
 
         Settings {
             SettingsView(monitor: monitor, menuBarMode: $menuBarMode)
+                .defaultAppStorage(AppSettings.defaults)
         }
     }
 }
@@ -71,9 +74,11 @@ struct SettingsView: View {
                     Text("2 seconds (recommended)").tag(2.0)
                     Text("5 seconds").tag(5.0)
                 }
+                .accessibilityLabel("Update live readings every")
                 Picker("Show in the menu bar", selection: $menuBarMode) {
                     ForEach(MenuBarMode.allCases) { Text($0.title).tag($0) }
                 }
+                .accessibilityLabel("Show in the menu bar")
                 Toggle("Open at login", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
                 if let loginError {
                     Text(loginError).font(.callout).foregroundStyle(.orange)
@@ -99,9 +104,13 @@ struct SettingsView: View {
                     Text("85% for a minute").tag(85.0)
                     Text("95% for a minute").tag(95.0)
                 }
+                .accessibilityLabel("Alert when CPU averages")
                 Picker("Alert when available storage is below", selection: $storageThreshold) {
                     ForEach(AlertMonitor.storageLimitChoices, id: \.self) { Text("\(Int($0)) GB").tag($0) }
                 }
+                // Grouped-form pickers otherwise reach VoiceOver as unlabeled pop-up buttons.
+                .accessibilityLabel("Alert when available storage is below")
+                .accessibilityIdentifier("storageAlertThreshold")
                 Text("Mac Pulse also alerts on elevated memory pressure lasting 30 seconds and serious or critical thermal state (macOS reports a category, not a temperature). Available storage includes purgeable space, as in Finder; the storage alert becomes critical below a fifth of the threshold. Each kind notifies at most once every 30 minutes unless it becomes critical.")
                     .font(.callout).foregroundStyle(.secondary)
             }

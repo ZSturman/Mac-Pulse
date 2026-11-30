@@ -67,6 +67,20 @@ targets:
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
         ENABLE_APP_SANDBOX: YES
+  MacPulseUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - Tests/UITests
+    dependencies:
+      - target: MacPulse
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.MacPulse.UITests
+        TEST_TARGET_NAME: MacPulse
+        GENERATE_INFOPLIST_FILE: YES
+        # The ad hoc signed test runner must load the ad hoc signed test bundle (no shared Team ID).
+        ENABLE_HARDENED_RUNTIME: NO
 schemes:
   MacPulse:
     build:
@@ -74,3 +88,7 @@ schemes:
         MacPulse: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - MacPulseUITests

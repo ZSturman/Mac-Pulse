@@ -6,5 +6,6 @@ mkdir -p build
 xcrun swiftc MacPulse/Core/Metrics.swift MacPulse/Core/SystemSampler.swift \
   MacPulse/App/ProcessSampler.swift MacPulse/App/ProcessRanking.swift MacPulse/App/Alerts.swift \
   MacPulse/App/BackgroundAudit.swift MacPulse/App/PythonInvocation.swift \
-  MacPulse/App/StorageScanner.swift MacPulse/App/StorageInventory.swift MacPulse/App/StorageAdvisor.swift Tests/main.swift -o build/CoreChecks
+  MacPulse/App/StorageScanner.swift MacPulse/App/StorageInventory.swift MacPulse/App/StorageAdvisor.swift \
+  MacPulse/App/StorageCleanup.swift MacPulse/App/StorageHistory.swift Tests/main.swift -o build/CoreChecks
 build/CoreChecks
