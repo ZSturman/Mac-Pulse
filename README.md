@@ -4,6 +4,20 @@ A native macOS app that helps you understand what your CPU, memory, and storage 
 
 Built with SwiftUI, Swift Charts, and WidgetKit. No Python installation, accounts, third-party runtime dependencies, or network service required.
 
+## Install
+
+Mac Pulse is free. Requires macOS 14 Sonoma or later (Apple silicon or Intel).
+
+- **Download:** [MacPulse-1.0.0.zip](https://github.com/ZSturman/Mac-Pulse/releases/download/v1.0.0/MacPulse-1.0.0.zip) from [Releases](https://github.com/ZSturman/Mac-Pulse/releases) — signed with Developer ID and notarized by Apple. Unzip and move **Mac Pulse** to Applications.
+- **Homebrew:**
+
+  ```sh
+  brew trust --tap zsturman/tap        # once; Homebrew 7+ asks you to trust third-party taps
+  brew install --cask zsturman/tap/mac-pulse
+  ```
+
+No account, network service, analytics or tracking.
+
 ## Features
 
 - Live CPU activity across all logical cores, user/system breakdown, and headroom.
@@ -21,7 +35,7 @@ Built with SwiftUI, Swift Charts, and WidgetKit. No Python installation, account
 
 The summary prioritizes memory pressure over RAM percentage: macOS using most of your RAM does not, by itself, indicate a problem.
 
-## Quick start
+## Build from source
 
 Requires **macOS 14 Sonoma or later** and **full Xcode 15 or later**. Open Xcode once to complete setup. Compiled on macOS 27.2.1 with Xcode 27.2 on Apple silicon; older supported versions and Intel still need device validation.
 
