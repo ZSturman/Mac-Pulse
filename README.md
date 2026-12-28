@@ -2,6 +2,8 @@
 
 A native macOS app that helps you understand what your CPU, memory, and storage are doing, with a live dashboard, storage advisor, menu bar monitor, and desktop widget.
 
+![Mac Pulse overview showing live CPU and memory use, memory pressure, swap, available storage and uptime](docs/images/mac-pulse-overview.png)
+
 Built with SwiftUI, Swift Charts, and WidgetKit. No Python installation, accounts, third-party runtime dependencies, or network service required.
 
 ## Install
@@ -63,7 +65,7 @@ open "$HOME/Applications/Mac Pulse.app"
 
 **Widgets are snapshots.** Each independently measures this Mac when WidgetKit requests an update, including when the app is quit. It requests its next update after 15 minutes; macOS may defer it. The sample time is visible. The app's interval does not affect widgets. See Apple's [widget refresh guidance](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date).
 
-The extension is compiled, embedded, signed, and registered. Its sampling APIs also passed a separate signed App Sandbox probe. Placement, readings, and visual fit inside the actual desktop widget host still require a manual check.
+The extension is compiled, embedded, signed, and registered. Its sampling APIs also passed a separate signed App Sandbox probe. The desktop widget has been seen rendering live readings; every size and appearance has not been checked.
 
 ## Usage
 
@@ -111,7 +113,7 @@ Space moved to the Trash is freed only when the Trash is emptied. APFS clones an
 
 Each new alert posts one notification. A kind does not notify again for 30 minutes unless it becomes critical. Click the notification to open the dashboard (Processes for CPU, memory, and heat; Storage for low storage). By default the menu bar item appears only while an alert is active. It shows the most important alert (for example `CPU 93%`), and its panel explains each alert, lists the top three processes, and links to the dashboard. While a CPU, memory, or heat alert is active, Mac Pulse samples processes even with the window closed so it can show what is responsible. macOS exposes a thermal *category*, not temperatures or per-app energy, so "heat" means macOS-reported thermal pressure. macOS asks for notification permission on first launch.
 
-Close the window to keep monitoring. Open it again from the Dock, from an alert, or from the menu bar (if set to Always). While the dashboard window is closed, minimized, or covered, Mac Pulse skips process enumeration and stops redrawing, so its own CPU use stays low; graph history keeps recording. Quit with **Command-Q** to stop app sampling. Turn on **Settings → Open at login** to monitor all the time; macOS may ask you to approve it under General → Login Items.
+Close the window to keep monitoring. Open it again from the Dock, from an alert, or from the menu bar (if set to Always). While the dashboard window is closed, minimized, or covered, Mac Pulse skips process enumeration and stops redrawing, which reduces its own CPU use; graph history keeps recording. Quit with **Command-Q** to stop app sampling. Turn on **Settings → Open at login** to monitor all the time; macOS may ask you to approve it under General → Login Items.
 
 | Action | Shortcut |
 | --- | --- |
@@ -130,7 +132,7 @@ Close the window to keep monitoring. Open it again from the Dock, from an alert,
 | Process memory | Resident RAM, potentially including shared pages. Different from Activity Monitor's physical-footprint column; rows should not be summed to match system memory. |
 | Swap | `vm.swapusage`; allocated swap may remain after pressure subsides. |
 | Storage | Available = free + purgeable on the home volume (`volumeAvailableCapacityForImportantUsage`), matching Finder. Disk sizes use decimal units like Finder; memory uses binary units. |
-| Thermal state / uptime | `ProcessInfo`; thermal state is a category, not a temperature sensor. |
+| Thermal state / uptime | `ProcessInfo`; thermal state is a category, not a temperature sensor. Uptime excludes time asleep, so it can be lower than the `uptime` command. |
 
 Readings may differ from Activity Monitor due to sampling times, rounding, and definitions. Protected or exited processes are omitted and counted. Kernel-provided process names can be shortened. System CPU includes work from processes the app cannot inspect.
 
@@ -143,6 +145,14 @@ Live sampling uses platform APIs. The background audit runs `launchctl list` onc
 `MacPulse/Core` contains shared calculations and sampling, compiled into both targets. `MacPulse/Widget` independently samples aggregate statistics and provides one real timeline entry. This avoids shared files, App Groups, a running helper, and developer-account setup for local use.
 
 The app is unsandboxed to inspect accessible processes. The sandboxed widget shows aggregate readings and links to the app for task details. Neither uses network access, root privileges, Accessibility access, or stored process logs. Full Disk Access is optional and only lets a storage scan measure protected folders. Scans never delete, move, or upload anything; only a cleanup you confirm moves items to the Trash or runs a listed cleanup command. WidgetKit manages its rendered snapshots separately.
+
+## Known issues in 1.0.0
+
+- Mac Pulse used about 8–18% of one CPU core on a busy Mac at the default 2-second interval. Part of that is a costly available-storage check made with every sample. A 5-second interval in Settings reduces how often it runs.
+- A `KEEP` file protects a folder only when it is directly inside the item being cleaned or beside it, not deeper inside.
+- Cleanup can't tell that a file is open if it hasn't changed in the last day, and it doesn't refuse a folder whose contents it can't fully read. Check the review list before confirming.
+- The bulk cleanup review preselects eligible cleanup commands, which delete permanently. They are marked orange and need a second confirmation.
+- The built-in guide says Mac Pulse never deletes anything and has no delete buttons. That text predates confirmed cleanup.
 
 ## Development
 
@@ -178,7 +188,7 @@ XcodeGen is only needed to regenerate the included project. Keep the configurati
 swift scripts/make-icon.swift
 ```
 
-For distribution, choose your own bundle identifiers and signing team for **both** targets, use Developer ID signing, and notarize. Public distribution and App Store submission have not been configured or validated.
+Releases are signed with Developer ID, notarized and stapled by `scripts/release.sh` (see the comments at its top). To distribute your own build, choose your own bundle identifiers and signing team for **both** targets. Mac Pulse is not on the Mac App Store: the App Sandbox blocks the process list it depends on.
 
 ## Troubleshooting
 
@@ -191,11 +201,11 @@ For distribution, choose your own bundle identifiers and signing team for **both
 | Missing process or CPU dash | Wait for the next sample. New processes need a baseline; macOS restricts some processes. |
 | High RAM percentage | Check pressure and responsiveness together. Normal pressure with high RAM use is expected. |
 
-## Screenshots and validation
+## Validation
 
-The native dashboard, process search, pause/resume, and Settings were checked through the app UI. Computer-use access timed out before a reliable final screenshot and desktop-widget capture. Capture instructions are in [docs/images/README.md](docs/images/README.md); no mock screenshot is presented as the product.
+The dashboard, process search, pause/resume, Settings and the desktop widget were checked in the running app on macOS 27 with Apple silicon. The download is universal and supports macOS 14 or later, but Intel Macs and older macOS versions have not been tested on real hardware. Reports are welcome in [Issues](https://github.com/ZSturman/Mac-Pulse/issues).
 
-Current evidence and remaining checks: [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
+Current evidence and remaining checks: [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md). Screenshot instructions: [docs/images/README.md](docs/images/README.md).
 
 ## Original prototype
 
@@ -209,4 +219,6 @@ python3 -m venv .venv
 
 It prints CPU/memory bars until Control-C and is not used by Mac Pulse.
 
-Older audit records remain in [docs/WORKSPACE_RECONCILIATION.md](docs/WORKSPACE_RECONCILIATION.md) and its JSON companion. They describe the Python-only state; this README and current next steps describe the native app.
+## License
+
+[MIT](LICENSE)

@@ -1,4 +1,33 @@
-# Mac Pulse continuation — November 14, 2026
+# Mac Pulse continuation
+
+## Release status — December 28, 2026
+
+- 1.0.0 is public (December 14, 2026): GitHub release, Homebrew cask, and the portfolio (`/projects/mac-pulse`, `/software`, homepage Selected Work). The public ZIP was downloaded again and checked: checksum matches the cask, Developer ID signature valid, Gatekeeper accepts it as notarized, staple valid, universal.
+- Checks: 113 core checks and the widget sandbox probe pass. UI tests: 5 of 6 passed. `testStorageAlertShowsMenuBarAndOpensStorage` failed: the menu bar item appeared, but **Review Storage** was not found within 5 seconds of clicking it. Cause not established; not rerun.
+- Readings compared with macOS tools: CPU within 1 point of `top`; app, wired and compressed memory within about 0.02 GB of `vm_stat`; swap and pressure matched `sysctl`; free storage matched `df`. **Uptime is wrong**: 3d 16h shown when `uptime` said 5d 5h, because sleep is excluded.
+- 1.0.0 overhead at the 2-second interval, one-minute averages, on a heavily loaded Mac with memory pressure elevated: 13.4% of one core when opened in the background (window visibility not confirmed), 10.3% on Overview, 8.0% on Processes, 17.9% after switching to Finder. Memory footprint 65–147 MB. `SystemSampler.readDisk()` costs 27–39 ms of CPU per call and runs on every sample; the rest of the system sample costs about 0.005 ms.
+- Cleanup on disposable folders: symbolic links, linked parents, paths outside home, missing items and recently changed files were refused. A folder moved to the real Trash and back was intact, and the target of a link inside it was untouched. Gaps: a nested `KEEP`, an unreadable subfolder and an open file with an old date were all allowed.
+- Seven fixed cleanup commands delete permanently instead of using the Trash.
+
+### Proposed 1.0.1 (not started; needs approval to release)
+
+1. Read available storage at most every 30–60 seconds, then measure overhead again.
+2. Count sleep in uptime (`kern.boottime`).
+3. Refuse cleanup when a `KEEP` file is anywhere inside, or when part of the item can't be read.
+4. Correct the two outdated statements in `GuideView.swift`.
+5. Decide whether permanent commands should start unselected.
+6. Find the cause of the menu bar UI test failure.
+
+### Real cleanup test — developer
+
+1. Pick one small project in `~/Library/Developer/Xcode/DerivedData` that you haven't built for a day. Quit Xcode.
+2. In Mac Pulse, choose Storage → Scan Storage → the Xcode build data suggestion → **Move to Trash…**. Untick everything except that project. Continue only if the button says **Move 1 Item to Trash**.
+3. Confirm. Expected: the folder is in the Trash, and History records one item.
+4. In the Trash, right-click it → **Put Back**. Expected: it returns to DerivedData. Open the project in Xcode and build it.
+
+- README now shows a real screenshot and no longer says distribution is unconfigured. Launch post drafts are kept locally in `docs/LAUNCH.md` (not published).
+- **Open:** the current screenshot was taken seconds after launch, so its charts are nearly empty. Take a better one after five minutes of running, plus Storage and widget images (see [images/README.md](images/README.md)); `screencapture` failed in the December 28 session. Then update the portfolio images. A real Move to Trash, macOS 14 and Intel remain untested.
+
 
 ## Storage cleanup — November 30, 2026
 
@@ -125,7 +154,6 @@ Expected: 113 passing core checks, `BUILD SUCCEEDED`, then a sandbox probe `PASS
 
 ## Known limitations and priorities
 
-- Release prerequisite: Developer ID signing and notarization are not configured. Local ad hoc build is the delivery path.
 - Validation priority: macOS 14 and Intel runtime/builds have not been checked; only this Apple silicon host is verified.
 - WidgetKit snapshots are scheduled by macOS. Requested 15-minute refresh is not guaranteed.
 - Protected processes can be inaccessible; names can be truncated; resident memory differs from physical footprint and can include shared pages. Storage free excludes Finder's potentially purgeable space.
