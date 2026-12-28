@@ -80,6 +80,11 @@ enum CleanupCommand: String, Codable, Sendable, CaseIterable {
 
     var display: String { ([tool == "simctl" ? "xcrun simctl" : tool] + arguments).joined(separator: " ") }
 
+    /// Places a command changes besides the folder it is measured by.
+    var alsoAffects: String? {
+        self == .homebrewCleanup ? "Also removes old installed versions in Homebrew's Cellar and Caskroom (not in the estimate)." : nil
+    }
+
     var blockers: [ProcessBlocker] {
         switch self {
         case .deleteTestClones: return [.xcode, .simulator]
@@ -127,6 +132,13 @@ struct CleanupCandidate: Identifiable, Hashable, Sendable {
     var id: String {
         if case .command(let command) = method { return "command:" + command.rawValue }
         return path
+    }
+
+    /// The size to show in a review. A command can clear only part of the folder it is measured by
+    /// (for example, unavailable simulators among all simulators), so the folder's size is only a ceiling.
+    func reviewSize(_ check: CleanupCheck?) -> UInt64 {
+        guard let check, check.itemCount > 0 || check.size > 0 else { return estimatedSize }
+        return method.isRecoverable ? check.size : min(check.size, estimatedSize)
     }
 }
 
@@ -284,7 +296,14 @@ enum CleanupPlanner {
                                 modified: Date?, consequence: String) -> CleanupCandidate {
         CleanupCandidate(group: group, title: title, detail: command.display, method: .command(command), path: path,
                          allowedParent: path, estimatedSize: size, modified: modified, minimumIdle: 0,
-                         consequence: consequence, blockers: command.blockers, selectedByDefault: true)
+                         consequence: consequence, blockers: command.blockers, selectedByDefault: false)
+    }
+
+    /// What a review starts with ticked. Permanent commands are never included; the user has to tick each one.
+    static func initialSelection(_ items: [CleanupCandidate], checks: [String: CleanupCheck]) -> Set<String> {
+        let allowed = items.filter { $0.method.isRecoverable && checks[$0.id]?.isAllowed == true }
+        // Reviewing one item on its own is a choice of that item.
+        return Set((items.count == 1 ? allowed : allowed.filter(\.selectedByDefault)).map(\.id))
     }
 
     /// Candidates whose suggestion is shown, so the bulk review, the summary tiles, and each suggestion's own
@@ -471,7 +490,8 @@ struct CleanupRun: Codable, Identifiable, Sendable {
 
     var estimated: UInt64 { items.reduce(0) { $0 + $1.estimated } }
     var movedToTrash: UInt64 { items.filter { $0.outcome == .movedToTrash }.reduce(0) { $0 + $1.bytes } }
-    var reclaimed: UInt64 { items.filter { $0.outcome == .reclaimed }.reduce(0) { $0 + $1.bytes } }
+    /// Includes what a failed or stopped command had already removed.
+    var reclaimed: UInt64 { items.filter { !$0.recoverable }.reduce(0) { $0 + $1.bytes } }
     var problems: [CleanupItemResult] { items.filter { [.failed, .skipped, .interrupted].contains($0.outcome) } }
     /// Change in free space during the run; other activity on the Mac also affects it.
     var freeSpaceChange: Int64? {

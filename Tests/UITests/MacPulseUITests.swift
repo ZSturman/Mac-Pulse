@@ -103,6 +103,38 @@ final class MacPulseUITests: XCTestCase {
                       "the cleanup is recorded in history")
     }
 
+    /// Fixture runs never execute commands (the tool isn't resolved), so confirming is safe here.
+    func testPermanentCleanupIsOptInAndNeedsConfirmation() throws {
+        let cache = fixture.appendingPathComponent(".cache/uv/archive/data.bin")
+        try write(cache, megabytes: 220, daysOld: 10)
+        let app = launch()
+        openStorage(app)
+        app.buttons["scanStorage"].click()
+        XCTAssertTrue(app.buttons["reviewAllCleanup"].waitForExistence(timeout: 60))
+        app.buttons["reviewAllCleanup"].click()
+        let toggle = app.checkBoxes["Include uv cache clean"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 30), "the permanent command is listed")
+        XCTAssertEqual(toggle.value as? Int, 0, "permanent commands start unticked")
+        XCTAssertTrue(app.staticTexts["Moves to the Trash"].exists)
+        XCTAssertTrue(app.staticTexts["Deletes permanently"].exists)
+        XCTAssertEqual(app.buttons["confirmCleanup"].label, "Move 1 Item to Trash")
+        toggle.click()
+        XCTAssertEqual(app.buttons["confirmCleanup"].label, "Trash 1, Delete 1 Permanently…")
+        app.buttons["confirmCleanup"].click()
+        let delete = app.buttons["Delete Permanently"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "permanent deletion asks again")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "value CONTAINS '.cache/uv' AND value CONTAINS 'about'")).firstMatch.exists,
+                      "the confirmation names the location and estimate")
+        // Cancelling the confirmation, then the review, changes nothing.
+        app.typeKey(.escape, modifierFlags: [])
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: delete)
+        waitForExpectations(timeout: 5)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cache.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.appendingPathComponent("Library/Developer/Xcode/DerivedData/OldProject-abcdefghijklmnopqrstuvwxyz").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.appendingPathComponent(".FakeTrash").path))
+    }
+
     func testStorageAlertShowsMenuBarAndOpensStorage() {
         // A threshold above any real disk makes the storage alert active immediately (this run only).
         let app = launch(["-storageAlertThreshold", "100000", "-menuBarMode", "alerts"])

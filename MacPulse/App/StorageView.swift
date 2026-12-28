@@ -226,7 +226,7 @@ struct StorageView: View {
                     Image(systemName: "lock.fill").foregroundStyle(.orange)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Some folders couldn’t be measured").font(.callout.weight(.semibold))
-                        Text("macOS protects \(important.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")) and similar folders. To include them, add Mac Pulse in Privacy & Security › Full Disk Access, then scan again. Mac Pulse stays read-only either way.")
+                        Text("macOS protects \(important.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")) and similar folders. To include them, add Mac Pulse in Privacy & Security › Full Disk Access, then scan again. Scanning only reads sizes and dates.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
@@ -298,12 +298,16 @@ private struct SuggestionsSection: View {
                 }
             }
             let safeItems = storage.candidates.filter(\.selectedByDefault)
-            if !safeItems.isEmpty {
+            let permanentCount = storage.candidates.filter { !$0.method.isRecoverable }.count
+            if !safeItems.isEmpty || permanentCount > 0 {
                 HStack(spacing: 12) {
                     Image(systemName: "sparkles").foregroundStyle(.green)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Clean up rebuildable data").font(.callout.weight(.semibold))
-                        Text("Review \(safeItems.count) item\(safeItems.count == 1 ? "" : "s") (about \(MetricFormat.disk(safeItems.reduce(0) { $0 + $1.estimatedSize }))) before anything happens. Items in use, open apps, and recent changes are protected.")
+                        Text((safeItems.isEmpty ? "Review what is available before anything happens."
+                              : "Review \(safeItems.count) item\(safeItems.count == 1 ? "" : "s") (about \(MetricFormat.disk(safeItems.reduce(0) { $0 + $1.estimatedSize }))) for the Trash before anything happens.")
+                             + (permanentCount > 0 ? " \(permanentCount) permanent command\(permanentCount == 1 ? "" : "s") also available, off by default." : "")
+                             + " Items in use, open apps, and recent changes are protected.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
@@ -380,7 +384,7 @@ private struct SuggestionCard: View {
                     }
                     HStack {
                         if !cleanup.isEmpty {
-                            Button(cleanup.contains { !$0.method.isRecoverable } ? "Clean Up…" : "Move to Trash…") { review(cleanup) }
+                            Button(cleanup.contains { !$0.method.isRecoverable } ? "Review Cleanup…" : "Move to Trash…") { review(cleanup) }
                                 .buttonStyle(.borderedProminent)
                                 .help("Review exactly what will happen before anything changes")
                         }

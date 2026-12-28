@@ -41,29 +41,28 @@ struct CleanupSheet: View {
         let selected = session.selectedCandidates
         let trash = selected.filter(\.method.isRecoverable)
         let permanent = selected.filter { !$0.method.isRecoverable }
-        let size = { (items: [CleanupCandidate]) in items.reduce(0) { $0 + (session.checks[$1.id]?.size ?? $1.estimatedSize) } }
-        let groups = Dictionary(grouping: session.candidates, by: \.group)
-        let order = session.candidates.map(\.group).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let size = { (items: [CleanupCandidate]) in items.reduce(0) { $0 + $1.reviewSize(session.checks[$1.id]) } }
+        let reversible = session.candidates.filter(\.method.isRecoverable)
+        let commands = session.candidates.filter { !$0.method.isRecoverable }
         return VStack(alignment: .leading, spacing: 12) {
             Text("Review cleanup").font(.title2.weight(.semibold))
             HStack(spacing: 10) {
-                summaryChip("Move to Trash", detail: "\(trash.count) · \(MetricFormat.disk(size(trash)))",
-                            note: "Recoverable until you empty the Trash", color: .green, icon: "trash")
-                if !groups.values.joined().allSatisfy(\.method.isRecoverable) {
-                    summaryChip("Cleanup commands", detail: "\(permanent.count) · \(MetricFormat.disk(size(permanent)))",
-                                note: "Permanent; can't be undone", color: .orange, icon: "terminal")
+                summaryChip("Move to Trash", detail: chipDetail(trash.count, size(trash)),
+                            note: "Reversible. Frees space only when you empty the Trash", color: .green, icon: "trash")
+                if !commands.isEmpty {
+                    summaryChip("Delete permanently", detail: chipDetail(permanent.count, size(permanent)),
+                                note: "Can't be undone. Off unless you tick it", color: .orange, icon: "exclamationmark.triangle")
                 }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    ForEach(order, id: \.self) { group in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(storage.suggestions.first { $0.id == group }?.title ?? group).font(.headline)
-                            ForEach(groups[group] ?? []) { candidate in
-                                CandidateRow(candidate: candidate, check: session.checks[candidate.id],
-                                             selected: session.selected.contains(candidate.id)) { storage.setSelected(candidate.id, $0) }
-                            }
-                        }
+                    if !reversible.isEmpty {
+                        section("Moves to the Trash", note: "You can put these back until you empty the Trash.",
+                                icon: "trash", color: .green, items: reversible, session: session)
+                    }
+                    if !commands.isEmpty {
+                        section("Deletes permanently", note: "These commands skip the Trash and can't be undone. Tick only the ones you want.",
+                                icon: "exclamationmark.triangle", color: .orange, items: commands, session: session)
                     }
                 }
             }
@@ -82,18 +81,46 @@ struct CleanupSheet: View {
                 .accessibilityIdentifier("confirmCleanup")
             }
         }
-        .confirmationDialog("Run \(permanent.count) permanent cleanup command\(permanent.count == 1 ? "" : "s")?",
+        .confirmationDialog("Permanently delete data with \(permanent.count) command\(permanent.count == 1 ? "" : "s")?",
                             isPresented: $confirmingPermanent) {
-            Button("Run Commands and Clean Up", role: .destructive) { storage.performCleanup() }
+            Button("Delete Permanently", role: .destructive) { storage.performCleanup() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(permanent.map(\.method.title).joined(separator: "\n") + "\n\nThese delete data directly instead of moving it to the Trash. The tools recreate it when needed.")
+            Text(permanent.map { "\($0.method.title)\n\($0.path.abbreviatingHome(storage.environment.home)) · about \(MetricFormat.disk(size([$0])))" }
+                .joined(separator: "\n\n")
+                + "\n\nThis can't be undone."
+                + (trash.isEmpty ? "" : " \(trash.count) other item\(trash.count == 1 ? "" : "s") will move to the Trash."))
+        }
+    }
+
+    private func section(_ title: String, note: String, icon: String, color: Color, items: [CleanupCandidate],
+                         session: StorageStore.CleanupSession) -> some View {
+        let groups = Dictionary(grouping: items, by: \.group)
+        let order = items.map(\.group).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Label(title, systemImage: icon).font(.title3.weight(.semibold)).foregroundStyle(color)
+                Text(note).font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(order, id: \.self) { group in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(storage.suggestions.first { $0.id == group }?.title ?? group).font(.headline)
+                    ForEach(groups[group] ?? []) { candidate in
+                        CandidateRow(candidate: candidate, home: storage.environment.home, check: session.checks[candidate.id],
+                                     selected: session.selected.contains(candidate.id)) { storage.setSelected(candidate.id, $0) }
+                    }
+                }
+            }
         }
     }
 
     private func primaryTitle(trash: Int, permanent: Int) -> String {
         if permanent == 0 { return trash == 1 ? "Move 1 Item to Trash" : "Move \(trash) Items to Trash" }
-        return "Clean Up \(trash + permanent) Item\(trash + permanent == 1 ? "" : "s")…"
+        return trash == 0 ? "Delete \(permanent) Permanently…" : "Trash \(trash), Delete \(permanent) Permanently…"
+    }
+
+    private func chipDetail(_ count: Int, _ bytes: UInt64) -> String {
+        count == 0 ? "None selected" : "\(count) selected · about \(MetricFormat.disk(bytes))"
     }
 
     private func summaryChip(_ title: String, detail: String, note: String, color: Color, icon: String) -> some View {
@@ -120,7 +147,7 @@ struct CleanupSheet: View {
                     Text("Still on disk until you empty the Trash. Clones and hard links can free less.").font(.caption).foregroundStyle(.secondary)
                 }
                 GridRow {
-                    Text("Removed by commands").foregroundStyle(.secondary)
+                    Text("Permanently deleted").foregroundStyle(.secondary)
                     Text(MetricFormat.disk(run.reclaimed)).monospacedDigit()
                     Text("Measured by rescanning the affected folders.").font(.caption).foregroundStyle(.secondary)
                 }
@@ -162,6 +189,7 @@ struct CleanupSheet: View {
 
 private struct CandidateRow: View {
     let candidate: CleanupCandidate
+    let home: String
     let check: CleanupCheck?
     let selected: Bool
     let toggle: (Bool) -> Void
@@ -176,23 +204,26 @@ private struct CandidateRow: View {
                 HStack {
                     Text(candidate.title).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Text(MetricFormat.disk(check?.size ?? candidate.estimatedSize)).monospacedDigit()
+                    Text("about " + MetricFormat.disk(candidate.reviewSize(check))).monospacedDigit()
                 }
-                Text(candidate.path).font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text(candidate.path.abbreviatingHome(home)).font(.caption.monospaced()).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                 HStack(spacing: 6) {
                     if candidate.method.isRecoverable {
                         Label("Move to Trash", systemImage: "trash").foregroundStyle(.green)
                     } else {
-                        Label("Runs \(candidate.method.title) · permanent", systemImage: "terminal").foregroundStyle(.orange)
+                        Label("Runs \(candidate.method.title) · can't be undone", systemImage: "terminal").foregroundStyle(.orange)
                     }
-                    if let check, check.itemCount > 0 { Text("· \(check.itemCount.formatted()) files") }
+                    if let check, check.itemCount > 0 { Text("· \(check.itemCount.formatted()) file\(check.itemCount == 1 ? "" : "s")") }
                     if let modified = check?.modified ?? candidate.modified {
                         Text("· changed \(modified.formatted(.relative(presentation: .named)))")
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary)
                 Text(candidate.consequence).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if case .command(let command) = candidate.method, let extra = command.alsoAffects {
+                    Text(extra).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
                 if let refusal = check?.refusal {
                     Label(refusal, systemImage: "lock.fill").font(.caption).foregroundStyle(.orange)
                 }

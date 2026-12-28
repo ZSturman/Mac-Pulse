@@ -250,8 +250,7 @@ final class StorageStore: ObservableObject {
             }
             guard var current = cleanup, current.id == id else { return }
             current.checks = checks
-            current.selected = Set(items.filter { $0.selectedByDefault && checks[$0.id]?.isAllowed == true }.map(\.id))
-            if items.count == 1, checks[items[0].id]?.isAllowed == true { current.selected = [items[0].id] }
+            current.selected = CleanupPlanner.initialSelection(items, checks: checks)
             current.stage = .reviewing
             cleanup = current
         }

@@ -32,6 +32,7 @@
 		AE65B8A46FD550A6059E1347 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4CC05EBE8948F1894EF8A8D /* ContentView.swift */; };
 		B69EDF3F46884067A2F36AE4 /* ProcessSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFBC2AFB70CF77B58D415F9D /* ProcessSampler.swift */; };
 		BDD4ACDFC75397A38B113032 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B8574584A6F596D66371949 /* AppSettings.swift */; };
+		C17F7B36736789DF7039D0CF /* WalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55FED064C4A17516B3D762B5 /* WalkthroughUITests.swift */; };
 		C6F352B74E38AA1F1A94D693 /* Alerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2197076AB6508F3E958EB5D8 /* Alerts.swift */; };
 		D2A558BF0F41FAA58EAA7DB9 /* StorageHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4C0FC948984A7211AA57903 /* StorageHistory.swift */; };
 		D9A850420D0EFB89438F5AAC /* MacPulseUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30D78F8A7C10EEBDFEE6A9ED /* MacPulseUITests.swift */; };
@@ -85,6 +86,7 @@
 		30D78F8A7C10EEBDFEE6A9ED /* MacPulseUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPulseUITests.swift; sourceTree = "<group>"; };
 		3876137856D59C50E2D3253B /* MonitorStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorStore.swift; sourceTree = "<group>"; };
 		425B6ACC92F7CF5B5D935A90 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
+		55FED064C4A17516B3D762B5 /* WalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkthroughUITests.swift; sourceTree = "<group>"; };
 		5762E6E23E588B9EA1B7342A /* ProcessRanking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessRanking.swift; sourceTree = "<group>"; };
 		5DD6D31C6D1B707D4FE606CF /* StorageCleanupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageCleanupView.swift; sourceTree = "<group>"; };
 		6C248769D6E0407E60A137C3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -163,6 +165,7 @@
 			isa = PBXGroup;
 			children = (
 				30D78F8A7C10EEBDFEE6A9ED /* MacPulseUITests.swift */,
+				55FED064C4A17516B3D762B5 /* WalkthroughUITests.swift */,
 			);
 			path = UITests;
 			sourceTree = "<group>";
@@ -322,6 +325,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D9A850420D0EFB89438F5AAC /* MacPulseUITests.swift in Sources */,
+				C17F7B36736789DF7039D0CF /* WalkthroughUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -437,7 +441,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -451,7 +455,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.0.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -590,7 +594,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -610,7 +614,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.0.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

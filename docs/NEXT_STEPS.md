@@ -2,35 +2,27 @@
 
 ## Release status — December 28, 2026
 
-- 1.0.0 is public (December 14, 2026): GitHub release, Homebrew cask, and the portfolio (`/projects/mac-pulse`, `/software`, homepage Selected Work). The public ZIP was downloaded again and checked: checksum matches the cask, Developer ID signature valid, Gatekeeper accepts it as notarized, staple valid, universal.
-- Checks on 1.0.0's code: 113 core checks and the widget sandbox probe pass. UI tests: 5 of 6 passed, twice. `testStorageAlertShowsMenuBarAndOpensStorage` failed because the app reopened in full screen, which hides the menu bar item it clicks. With a normal window (test fix in `fix/1.0.1`), all 6 pass.
-- Readings compared with macOS tools: CPU within 1 point of `top`; app, wired and compressed memory within about 0.02 GB of `vm_stat`; swap and pressure matched `sysctl`; free storage matched `df`. **Uptime is wrong**: 3d 16h shown when `uptime` said 5d 5h, because sleep is excluded.
-- Overhead at the 2-second interval with memory pressure elevated, on a heavily loaded Mac, so totals are noisy. Window on screen: 1.0.0 used 6.7–17.9% of one core. Window closed: 0.9–1.7% (45-second averages). Memory footprint 65–147 MB. `SystemSampler.readDisk()` costs 27–39 ms of CPU per call and runs on every sample; the rest of the system sample costs about 0.005 ms.
-- Cleanup on disposable folders: symbolic links, linked parents, paths outside home, missing items and recently changed files were refused. A folder moved to the real Trash and back was intact, and the target of a link inside it was untouched. Gaps: a nested `KEEP`, an unreadable subfolder and an open file with an old date were all allowed.
-- Seven fixed cleanup commands delete permanently instead of using the Trash.
+**1.0.1 (build 2)** fixes the problems found in the 1.0.0 review: permanent commands start unticked, the review separates Trash from permanent deletion, the unavailable-simulator estimate is correct, `KEEP` files protect at any depth, partly unreadable items are refused, uptime counts sleep, and available storage is read every 30 seconds.
 
-### 1.0.1 — fixes ready on the local branch `fix/1.0.1`; not pushed or released
+- **Tests:** 124 core checks, 7 UI tests and the walkthrough (`scripts/capture-screenshots.sh`) pass. They cover cancelling, permission loss after review, partly failed commands, wrong estimates, and moving a disposable item to the real Trash and back.
+- **Read-only check of the real system:** 6.1 million files in 32 seconds, 187 candidates, nothing outside the home folder, no permanent command preselected. 178 were refused because Xcode was running.
+- **Readings against macOS tools:** CPU within 1 point of `top`; memory within about 0.02 GB of `vm_stat`; swap, pressure and free storage matched. A known busy process read 97–98% of one core.
+- **Overhead**, on a heavily loaded Mac, so noisy: 7–18% of one core with the window on screen, about 1–3% with it closed, 65–147 MB of memory.
 
-Done, with 117 core checks and all 6 UI tests passing:
-
-- Available storage is read every 30 seconds instead of on every sample.
-- Uptime counts sleep.
-- Cleanup refuses an item with a `KEEP` file at any depth, or one it can't fully read.
-- The guide describes confirmed cleanup correctly.
-
-The storage change removed that call from the profile, but total CPU stayed in the same noisy range (window on screen 7.1–10.6%, closed 0.7–3.2%). What remains is mostly SwiftUI redrawing. Measure again on an idle Mac before changing it.
-
-Open: whether permanent commands should start unselected, and open files with old dates, which cleanup still can't detect. To release: merge, set the version to 1.0.1 in `project.yml`, regenerate the project, add release notes, remove the fixed items from README's known issues, run `scripts/release.sh`, then update the Homebrew cask and the portfolio's download links.
+**Open:**
+- Reduce CPU use while the window is on screen. Most of it is SwiftUI redrawing. Measure on an idle Mac first.
+- Cleanup can't detect an open file that hasn't changed in the last day.
+- An alert can stay in the menu bar for up to 30 seconds after pressure returns to Normal, so the panel can briefly show both.
+- Untested: Intel, macOS 14–26, and a real cleanup command from the installed app.
+- Launch post drafts are kept locally in `docs/LAUNCH.md` (not published).
 
 ### Real cleanup test — developer
 
 1. Pick one small project in `~/Library/Developer/Xcode/DerivedData` that you haven't built for a day. Quit Xcode.
-2. In Mac Pulse, choose Storage → Scan Storage → the Xcode build data suggestion → **Move to Trash…**. Untick everything except that project. Continue only if the button says **Move 1 Item to Trash**.
+2. In Mac Pulse, choose Storage → Scan Storage → the Xcode build data suggestion → **Move to Trash…**. Under **Moves to the Trash**, untick everything except that project. Continue only if the button says **Move 1 Item to Trash**.
 3. Confirm. Expected: the folder is in the Trash, and History records one item.
 4. In the Trash, right-click it → **Put Back**. Expected: it returns to DerivedData. Open the project in Xcode and build it.
 
-- README now shows a real screenshot and no longer says distribution is unconfigured. Launch post drafts are kept locally in `docs/LAUNCH.md` (not published).
-- **Open:** the current screenshot was taken seconds after launch, so its charts are nearly empty. Take a better one after five minutes of running, plus Storage and widget images (see [images/README.md](images/README.md)); `screencapture` failed in the December 28 session. Then update the portfolio images. A real Move to Trash, macOS 14 and Intel remain untested.
 
 
 ## Storage cleanup — November 30, 2026

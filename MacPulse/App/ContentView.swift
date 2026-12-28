@@ -46,7 +46,7 @@ struct ContentView: View {
                     Label("On this Mac", systemImage: "desktopcomputer").font(.caption.weight(.medium))
                     Text("\(ProcessInfo.processInfo.processorCount) logical cores · \(MetricFormat.bytes(ProcessInfo.processInfo.physicalMemory)) RAM")
                         .font(.caption).foregroundStyle(.secondary)
-                    Text("Private. Local. Read-only.").font(.caption2).foregroundStyle(.tertiary)
+                    Text("Private. Local. No account.").font(.caption2).foregroundStyle(.tertiary)
                 }.padding(18)
             }
             .navigationSplitViewColumnWidth(min: 205, ideal: 215, max: 260)

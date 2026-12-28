@@ -334,6 +334,22 @@ check(appCache.count == 1 && appCache[0].title == "com.example.big" && !appCache
       "app caches need a bundle-identifier folder name (so the owning app can be checked)")
 check(CleanupCommand.allCases.allSatisfy { !$0.arguments.contains { $0.contains("/") } },
       "cleanup commands take only constant arguments, never paths")
+// Permanent commands are never ticked for the user: not in a bulk review, and not when reviewed alone.
+let allowedCheck = CleanupCheck(size: 90 * gb, modified: nil, itemCount: 5, refusal: nil)
+let allAllowed = Dictionary(uniqueKeysWithValues: planned.map { ($0.id, allowedCheck) })
+let permanentPlanned = planned.filter { !$0.method.isRecoverable }
+let bulkSelection = CleanupPlanner.initialSelection(planned, checks: allAllowed)
+check(!permanentPlanned.isEmpty && !bulkSelection.isEmpty && permanentPlanned.allSatisfy { !$0.selectedByDefault && !bulkSelection.contains($0.id) },
+      "a bulk review never preselects permanent commands")
+check(permanentPlanned.allSatisfy { CleanupPlanner.initialSelection([$0], checks: allAllowed).isEmpty }
+      && CleanupPlanner.initialSelection([appCache[0]], checks: allAllowed) == [appCache[0].id],
+      "a permanent command reviewed alone still has to be ticked; a single Trash item does not")
+check(CleanupPlanner.initialSelection([appCache[0]], checks: [appCache[0].id: CleanupCheck(size: 1, modified: nil, itemCount: 1, refusal: "no")]).isEmpty,
+      "refused items are never preselected")
+let unavailableSims = planned.first { $0.method == .command(.deleteUnavailableSimulators) }!
+check(unavailableSims.reviewSize(allowedCheck) == unavailableSims.estimatedSize && unavailableSims.estimatedSize < 90 * gb
+      && appCache[0].reviewSize(allowedCheck) == 90 * gb,
+      "a command's estimate isn't inflated to the whole folder; Trash items use the size measured now")
 let spliced = fakeReport.updating(rescanned: [], removed: [xcode + "/DerivedData/App-abcdefghijklmnopqrstuvwxyz"])
 check(spliced.size(at: fakeHome) == 21 * gb && spliced.size(at: xcode + "/DerivedData") == 0
       && spliced.artifacts.count == 1, "removing a cleaned folder updates every ancestor size")
@@ -471,6 +487,34 @@ let missingTool = runSync { await executor.run([commandCandidate(.homebrewCleanu
 check(failedCommand.items.first?.outcome == .failed && missingTool.items.first?.outcome == .skipped
       && missingTool.items.first?.message?.contains("brew cleanup --prune=all") == true,
       "failed commands and missing tools are reported, with the command to run by hand")
+
+// A command that removes part of its folder and then fails, with a wildly wrong estimate.
+put("Partial/a.bin", kilobytes: 512); put("Partial/b.bin", kilobytes: 512)
+let partialItem = CleanupCandidate(group: "packageCaches", title: "partial", detail: "", method: .command(.uvCacheClean), path: cleanHome + "/Partial",
+    allowedParent: cleanHome + "/Partial", estimatedSize: 900 << 30, modified: nil, minimumIdle: 0, consequence: "", blockers: [], selectedByDefault: false)
+let partialRun = runSync { await commandExecutor("/bin/rm", [cleanHome + "/Partial/a.bin", cleanHome + "/Partial/missing.bin"])
+    .run([partialItem], previews: [:]) }
+check(partialRun.items[0].outcome == .failed && partialRun.items[0].bytes >= 500_000 && partialRun.items[0].bytes < 600_000
+      && partialRun.reclaimed == partialRun.items[0].bytes && partialRun.problems.count == 1
+      && FileManager.default.fileExists(atPath: cleanHome + "/Partial/b.bin"),
+      "a partly failed command reports what it really removed, not the estimate")
+// A batch where the middle item loses permission after the preview: the rest still completes.
+for name in ["P1", "P2", "P3"] { put("Perm/\(name)/x/f.bin") }
+let permItems = ["P1", "P2", "P3"].map { derivedCandidate("x", idle: 0, blockers: [], parent: cleanHome + "/Perm/\($0)") }
+let permPreviews = Dictionary(uniqueKeysWithValues: permItems.map { ($0.id, guardCheck($0)) })
+chmod(cleanHome + "/Perm/P2", 0o555)
+let permRun = runSync { await executor.run(permItems, previews: permPreviews) }
+check(permRun.items.map(\.outcome) == [.movedToTrash, .skipped, .movedToTrash]
+      && permRun.items[1].message?.contains("permission") == true
+      && FileManager.default.fileExists(atPath: cleanHome + "/Perm/P2/x/f.bin"),
+      "losing permission after the review skips only that item")
+chmod(cleanHome + "/Perm/P2", 0o755)
+// A scan estimate that is far off: results report the measured size.
+put("Wrong/x/f.bin", kilobytes: 256)
+let wrongItem = CleanupCandidate(group: "derivedData", title: "wrong", detail: "", method: .trash, path: cleanHome + "/Wrong/x",
+    allowedParent: cleanHome + "/Wrong", estimatedSize: 50 << 30, modified: nil, minimumIdle: 0, consequence: "", blockers: [], selectedByDefault: true)
+let wrongRun = runSync { await executor.run([wrongItem], previews: [wrongItem.id: guardCheck(wrongItem)]) }
+check(wrongRun.movedToTrash >= 256 * 1024 && wrongRun.movedToTrash < 1 << 20, "a wrong estimate never becomes the reported result")
 
 // One real Move to Trash of a 4 KB fixture, then that exact Trash item is removed again.
 let realExecutor = CleanupExecutor(home: cleanHome, running: { RunningSet() }, freeSpace: { nil })

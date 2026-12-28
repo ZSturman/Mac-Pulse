@@ -4,13 +4,17 @@ A native macOS app that helps you understand what your CPU, memory, and storage 
 
 ![Mac Pulse overview showing live CPU and memory use, memory pressure, swap, available storage and uptime](docs/images/mac-pulse-overview.png)
 
+| Storage suggestions (sample data) | Cleanup review (sample data) |
+| --- | --- |
+| ![Storage page with cleanup suggestions grouped by how safe they are](docs/images/mac-pulse-storage.png) | ![Cleanup review separating items that move to the Trash from permanent deletion](docs/images/mac-pulse-cleanup-review.png) |
+
 Built with SwiftUI, Swift Charts, and WidgetKit. No Python installation, accounts, third-party runtime dependencies, or network service required.
 
 ## Install
 
 Mac Pulse is free. Requires macOS 14 Sonoma or later (Apple silicon or Intel).
 
-- **Download:** [MacPulse-1.0.0.zip](https://github.com/ZSturman/Mac-Pulse/releases/download/v1.0.0/MacPulse-1.0.0.zip) from [Releases](https://github.com/ZSturman/Mac-Pulse/releases) — signed with Developer ID and notarized by Apple. Unzip and move **Mac Pulse** to Applications.
+- **Download:** [MacPulse-1.0.1.zip](https://github.com/ZSturman/Mac-Pulse/releases/download/v1.0.1/MacPulse-1.0.1.zip) from [Releases](https://github.com/ZSturman/Mac-Pulse/releases) — signed with Developer ID and notarized by Apple. Unzip and move **Mac Pulse** to Applications.
 - **Homebrew:**
 
   ```sh
@@ -19,6 +23,12 @@ Mac Pulse is free. Requires macOS 14 Sonoma or later (Apple silicon or Intel).
   ```
 
 No account, network service, analytics or tracking.
+
+## Is this the right app for you?
+
+Mac Pulse is for understanding what your Mac is doing and whether you need to act. It puts CPU, memory pressure, background tasks and a storage review in one window, with plain-language explanations.
+
+It does not show fan speeds, temperatures, network traffic, GPU use or battery health. If you want those, or a detailed always-visible menu bar readout, [Stats](https://github.com/exelban/stats) (free, open source) and [iStat Menus](https://bjango.com/mac/istatmenus/) (paid) cover them. Activity Monitor, included with macOS, also shows memory pressure and can quit processes, which Mac Pulse can't.
 
 ## Features
 
@@ -93,10 +103,10 @@ macOS may ask to let Mac Pulse read Desktop, Documents, Downloads, and other app
 
 Only a fixed list of regenerable locations in your home folder can be cleaned from Mac Pulse: Xcode DerivedData projects, build output inside projects (`build`/`DerivedData*`, `.build`, Rust `target`, Gradle `build`, `.xcresult` bundles, which are not selected by default), superseded device-support symbols, preview, playground and simulator caches, package-manager caches, app caches in folders named by bundle identifier (not selected by default), and logs. Cleanup is offered only for suggestions that are shown, so small amounts aren't pushed. Personal files, duplicates, downloads, AI models, app data, apps, and backups stay manual: Mac Pulse shows them and opens Finder, nothing more.
 
-1. **Review Cleanup…** (all safe items) or a suggestion's **Move to Trash…** opens a review listing each exact path, its measured size and item count, and what happens afterwards. Each item is checked first; you can untick any.
-2. Items are refused (and can't be selected) when the owning tool is running (for example Xcode or `xcodebuild` for build data, Simulator for simulator caches, the app for its cache), when build data or logs changed in the last day (so active projects are protected), when a `KEEP` file marks them or their folder, or when they are symbolic links, sit under a linked folder, are on another volume, are owned by another user, or can't be moved.
+1. **Review Cleanup…** (all safe items) or a suggestion's **Move to Trash…** opens a review with two sections: what moves to the Trash, and what is deleted permanently. Each item shows its exact path, estimated size and what happens afterwards. Permanent commands always start unticked.
+2. Items are refused (and can't be selected) when the owning tool is running (for example Xcode or `xcodebuild` for build data, Simulator for simulator caches, the app for its cache), when build data or logs changed in the last day (so active projects are protected), when a `KEEP` file is beside them or anywhere inside, when part of them can't be read, or when they are symbolic links, sit under a linked folder, are on another volume, are owned by another user, or can't be moved.
 3. After you confirm, every item is checked again immediately before it is acted on; anything that changed since the review is skipped. Folders go to the **Trash**, so they are recoverable until you empty it — Mac Pulse never empties the Trash.
-4. **Cleanup commands** (`xcrun simctl --set testing delete all`, `--set previews delete all`, `delete unavailable`, `brew cleanup --prune=all`, `npm cache clean --force`, `uv cache clean`, `go clean -cache`) are permanent. They are marked orange, need a second confirmation, run without a shell with fixed arguments, are found only in standard locations, and stop after 20 minutes or when you click Stop.
+4. **Cleanup commands** (`xcrun simctl --set testing delete all`, `--set previews delete all`, `delete unavailable`, `brew cleanup --prune=all`, `npm cache clean --force`, `uv cache clean`, `go clean -cache`) are permanent and skip the Trash. They are marked orange, start unticked, need a second confirmation that lists each location and estimate, run without a shell with fixed arguments, are found only in standard locations, and stop after 20 minutes or when you click Stop.
 
 Space moved to the Trash is freed only when the Trash is emptied. APFS clones and hard links can free less than their listed size. Results and skipped items are recorded under **History** (stored in `~/Library/Application Support/Mac Pulse/storage-history.json`, readable only by you).
 
@@ -131,8 +141,8 @@ Close the window to keep monitoring. Open it again from the Dock, from an alert,
 | Memory pressure | macOS `kern.memorystatus_vm_pressure_level`. Unavailable if the OS denies or does not provide it. |
 | Process memory | Resident RAM, potentially including shared pages. Different from Activity Monitor's physical-footprint column; rows should not be summed to match system memory. |
 | Swap | `vm.swapusage`; allocated swap may remain after pressure subsides. |
-| Storage | Available = free + purgeable on the home volume (`volumeAvailableCapacityForImportantUsage`), matching Finder. Disk sizes use decimal units like Finder; memory uses binary units. |
-| Thermal state / uptime | `ProcessInfo`; thermal state is a category, not a temperature sensor. Uptime excludes time asleep, so it can be lower than the `uptime` command. |
+| Storage | Available = free + purgeable on the home volume (`volumeAvailableCapacityForImportantUsage`), matching Finder. Read every 30 seconds. Disk sizes use decimal units like Finder; memory uses binary units. |
+| Thermal state / uptime | `ProcessInfo`; thermal state is a category, not a temperature sensor. Uptime includes time asleep, like the `uptime` command. |
 
 Readings may differ from Activity Monitor due to sampling times, rounding, and definitions. Protected or exited processes are omitted and counted. Kernel-provided process names can be shortened. System CPU includes work from processes the app cannot inspect.
 
@@ -146,13 +156,11 @@ Live sampling uses platform APIs. The background audit runs `launchctl list` onc
 
 The app is unsandboxed to inspect accessible processes. The sandboxed widget shows aggregate readings and links to the app for task details. Neither uses network access, root privileges, Accessibility access, or stored process logs. Full Disk Access is optional and only lets a storage scan measure protected folders. Scans never delete, move, or upload anything; only a cleanup you confirm moves items to the Trash or runs a listed cleanup command. WidgetKit manages its rendered snapshots separately.
 
-## Known issues in 1.0.0
+## Known limitations
 
-- With its window on screen, Mac Pulse used about 7–18% of one CPU core on a busy Mac at the default 2-second interval. With the window closed it used about 1–3%. Close the window or choose a 5-second interval in Settings to reduce it.
-- A `KEEP` file protects a folder only when it is directly inside the item being cleaned or beside it, not deeper inside.
-- Cleanup can't tell that a file is open if it hasn't changed in the last day, and it doesn't refuse a folder whose contents it can't fully read. Check the review list before confirming.
-- The bulk cleanup review preselects eligible cleanup commands, which delete permanently. They are marked orange and need a second confirmation.
-- The built-in guide says Mac Pulse never deletes anything and has no delete buttons. That text predates confirmed cleanup.
+- With its window on screen, Mac Pulse uses noticeably more CPU: 7–18% of one core in tests on a busy Mac at the default 2-second interval. With the window closed it used about 1–3%. Close the window or choose a 5-second interval in Settings to reduce it.
+- Cleanup can't tell that a file is open if it hasn't changed in the last day. It does check whether the related app or tool is running.
+- Sizes are estimates. A cleanup command can remove more or less than shown; the results report what was measured afterwards.
 
 ## Development
 
@@ -170,9 +178,12 @@ The generated project is included. Open `MacPulse.xcodeproj` and select the **Ma
 
 # UI tests of the Debug app (takes mouse and keyboard focus for about a minute).
 ./scripts/test-ui.sh
+
+# Walk through the app and capture screenshots (about seven minutes; takes focus).
+./scripts/capture-screenshots.sh
 ```
 
-Expected output includes `BUILD SUCCEEDED`, `PASS: 113 core checks`, a sandbox probe `PASS`, and `Executed 6 tests, with 0 failures`. Cleanup checks in both suites run only on disposable folders in the temporary directory with a fake Trash inside them. UI tests pass `-MacPulseStorageFixture <folder>` (Debug builds only; the Release binary contains none of this): the app then scans and cleans only that folder, uses a simulated process list (`-MacPulseFixtureRunning name,…`), runs no commands, and keeps settings in a separate `com.local.MacPulse.uitest` preferences suite cleared at each launch. The CPU check performs about 0.2 seconds of bounded work in the test process and compares with `getrusage`. The sandbox probe uses a temporary signed test app under `build/`. Neither controls other processes or replaces UI/widget-host validation.
+Expected output includes `BUILD SUCCEEDED`, `PASS: 124 core checks`, a sandbox probe `PASS`, and `Executed 8 tests, with 1 test skipped and 0 failures`. Cleanup checks in both suites run only on disposable folders in the temporary directory with a fake Trash inside them. UI tests pass `-MacPulseStorageFixture <folder>` (Debug builds only; the Release binary contains none of this): the app then scans and cleans only that folder, uses a simulated process list (`-MacPulseFixtureRunning name,…`), runs no commands, and keeps settings in a separate `com.local.MacPulse.uitest` preferences suite cleared at each launch. The CPU check performs about 0.2 seconds of bounded work in the test process and compares with `getrusage`. The sandbox probe uses a temporary signed test app under `build/`. Neither controls other processes or replaces UI/widget-host validation.
 
 Builds reuse `build/DerivedData-mac`. App output: `build/DerivedData-mac/Build/Products/Debug/Mac Pulse.app` (`CONFIGURATION=Release ./scripts/build.sh` builds the optimized copy that `run.sh` installs). Test output: `build/CoreChecks`. Both are ignored by Git.
 
