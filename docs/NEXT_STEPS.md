@@ -4,6 +4,7 @@
 
 **1.0.1 (build 2)** fixes the problems found in the 1.0.0 review: permanent commands start unticked, the review separates Trash from permanent deletion, the unavailable-simulator estimate is correct, `KEEP` files protect at any depth, partly unreadable items are refused, uptime counts sleep, and available storage is read every 30 seconds.
 
+- **Published:** GitHub release, Homebrew cask and portfolio all serve 1.0.1. The public ZIP matches the notarized build (SHA-256 `e8f415d3…03091b`), Gatekeeper accepts it, and the Homebrew install and `brew audit` succeeded. The downloaded build launched and opened its window. The first-open "downloaded from the internet" prompt needs a person to click **Open**.
 - **Tests:** 124 core checks, 7 UI tests and the walkthrough (`scripts/capture-screenshots.sh`) pass. They cover cancelling, permission loss after review, partly failed commands, wrong estimates, and moving a disposable item to the real Trash and back.
 - **Read-only check of the real system:** 6.1 million files in 32 seconds, 187 candidates, nothing outside the home folder, no permanent command preselected. 178 were refused because Xcode was running.
 - **Readings against macOS tools:** CPU within 1 point of `top`; memory within about 0.02 GB of `vm_stat`; swap, pressure and free storage matched. A known busy process read 97–98% of one core.
