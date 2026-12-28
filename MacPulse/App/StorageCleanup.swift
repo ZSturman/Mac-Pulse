@@ -346,12 +346,16 @@ struct CleanupGuard: Sendable {
             return CleanupCheck(size: 0, modified: nil, itemCount: 0, refusal: refusal)
         }
         let measured = await Self.measure(candidate.path)
+        let hasNestedKeep = candidate.method == .trash && Self.containsKeepFile(candidate.path)
         func refuse(_ reason: String) -> CleanupCheck {
             CleanupCheck(size: measured.size, modified: measured.modified, itemCount: measured.count, refusal: reason)
         }
         if !blocking.isEmpty {
             return refuse("Quit \(ListFormatter.localizedString(byJoining: blocking)) first.")
         }
+        if hasNestedKeep { return refuse("It is marked to keep (a KEEP file is inside it).") }
+        // An unread folder could hide recent changes or a KEEP file.
+        if candidate.method == .trash, measured.unreadable > 0 { return refuse("Part of it can't be read, so it can't be checked.") }
         if candidate.minimumIdle > 0, let modified = measured.modified, now.timeIntervalSince(modified) < candidate.minimumIdle {
             return refuse("Changed \(modified.formatted(.relative(presentation: .named))); it may be in use.")
         }
@@ -365,15 +369,29 @@ struct CleanupGuard: Sendable {
         return CleanupCheck(size: measured.size, modified: measured.modified, itemCount: measured.count, refusal: nil)
     }
 
-    static func measure(_ path: String) async -> (size: UInt64, modified: Date?, count: Int) {
+    static func measure(_ path: String) async -> (size: UInt64, modified: Date?, count: Int, unreadable: Int) {
         var st = stat()
-        guard lstat(path, &st) == 0 else { return (0, nil, 0) }
+        guard lstat(path, &st) == 0 else { return (0, nil, 0, 0) }
         if (st.st_mode & S_IFMT) != S_IFDIR {
-            return (UInt64(max(0, st.st_blocks)) * 512, Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec)), 1)
+            return (UInt64(max(0, st.st_blocks)) * 512, Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec)), 1, 0)
         }
         let report = await StorageScanner(home: path).scan(roots: [path])
         let entry = report.roots.first
-        return (entry?.size ?? 0, entry?.modified, entry?.fileCount ?? 0)
+        return (entry?.size ?? 0, entry?.modified, entry?.fileCount ?? 0, entry?.unreadable ?? 1)
+    }
+
+    /// Whether a KEEP file exists at any depth. Symbolic links are not followed.
+    static func containsKeepFile(_ path: String) -> Bool {
+        guard let cPath = strdup(path) else { return true }
+        defer { free(cPath) }
+        var arguments: [UnsafeMutablePointer<CChar>?] = [cPath, nil]
+        guard let fts = fts_open(&arguments, FTS_PHYSICAL | FTS_NOCHDIR | FTS_NOSTAT | FTS_XDEV, nil) else { return true }
+        defer { fts_close(fts) }
+        while let item = fts_read(fts) {
+            guard item.pointee.fts_level > 0, item.pointee.fts_namelen == 4 else { continue }
+            if (String(cString: item.pointee.fts_path) as NSString).lastPathComponent == "KEEP" { return true }
+        }
+        return false
     }
 }
 

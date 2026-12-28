@@ -356,6 +356,10 @@ for name in ["Old-a", "Old-b", "Old-c", "Gone-x", "Changes-x", "FailMe-x", "Bloc
 put("Library/Developer/Xcode/DerivedData/Active-x/f.bin", daysOld: 0)
 put("Library/Developer/Xcode/DerivedData/Kept-x/f.bin")
 put("Library/Developer/Xcode/DerivedData/Kept-x/KEEP", kilobytes: 0)
+put("Library/Developer/Xcode/DerivedData/NestedKeep-x/Evidence/f.bin")
+put("Library/Developer/Xcode/DerivedData/NestedKeep-x/Evidence/KEEP", kilobytes: 0)
+put("Library/Developer/Xcode/DerivedData/Unreadable-x/f.bin")
+put("Library/Developer/Xcode/DerivedData/Unreadable-x/hidden/new.bin", daysOld: 0)
 put("Important/notes.txt")
 try! FileManager.default.createSymbolicLink(atPath: derived + "/Linked-x", withDestinationPath: cleanHome + "/Important")
 put("Locked/Item/f.bin")
@@ -385,6 +389,10 @@ check(guardCheck(derivedCandidate("Old-a")).isAllowed && guardCheck(derivedCandi
 check(guardCheck(derivedCandidate("Active-x")).refusal?.contains("in use") == true, "recently changed folders are protected as in use")
 check(guardCheck(derivedCandidate("Linked-x")).refusal?.contains("symbolic link") == true, "symbolic links are never followed or moved")
 check(guardCheck(derivedCandidate("Kept-x")).refusal?.contains("KEEP") == true, "a KEEP file protects a folder")
+check(guardCheck(derivedCandidate("NestedKeep-x")).refusal?.contains("KEEP") == true, "a KEEP file deeper inside protects the whole item")
+chmod(derived + "/Unreadable-x/hidden", 0)
+check(guardCheck(derivedCandidate("Unreadable-x")).refusal?.contains("can't be read") == true, "an item that can't be fully read is refused")
+chmod(derived + "/Unreadable-x/hidden", 0o755)
 check(guardCheck(derivedCandidate("Item", idle: 0, blockers: [], parent: cleanHome + "/Locked")).refusal?.contains("permission") == true,
       "missing write permission is reported before trying")
 check(guardCheck(derivedCandidate("Blocked-x"), running: RunningSet(names: ["xcodebuild"])).refusal == "Quit Xcode first.",
@@ -537,6 +545,10 @@ check(live.cpu != nil && (0...100).contains(live.cpu!.total), "live CPU counters
 check(live.memory != nil && live.memory!.used <= live.memory!.total && live.memory!.total > 0, "live VM statistics are readable")
 check(live.swapUsed != nil, "swap sysctl is readable")
 check(live.disk != nil && live.disk!.total > 0, "home volume capacity is readable")
+var boot = timeval()
+var bootSize = MemoryLayout<timeval>.size
+sysctlbyname("kern.boottime", &boot, &bootSize, nil, 0)
+check(abs(live.uptime - (Date().timeIntervalSince1970 - Double(boot.tv_sec))) < 60, "uptime counts time asleep")
 check(!liveProcesses.enumerationFailed, "process enumeration succeeds")
 check(liveProcesses.readings.contains { $0.pid == getpid() && $0.cpu != nil }, "own process CPU and memory are readable")
 check(liveProcesses.readings.first { $0.pid == getpid() }?.executablePath?.hasSuffix("/CoreChecks") == true,
@@ -564,4 +576,9 @@ check(expected > 10 && measured > expected * 0.5 && measured < expected * 1.5,
 check(spinValue.isFinite, "bounded live CPU work completed")
 system.reset()
 check(system.sample().cpu == nil, "resume resets the CPU baseline")
+let costSampler = SystemSampler()
+_ = costSampler.sample()
+let repeatStart = cpuSeconds()
+for _ in 0..<20 { _ = costSampler.sample() }
+check(cpuSeconds() - repeatStart < 0.02, "repeated samples don't re-read purgeable storage")
 print("PASS: \(checks) core checks (deterministic metric math + read-only live sampling).")

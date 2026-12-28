@@ -30,7 +30,8 @@ final class MacPulseUITests: XCTestCase {
         // Fixture runs keep settings in a separate test suite that starts empty (see AppSettings), so the Storage page
         // opens on Suggestions. Argument-domain values apply to this run only and can't be changed from the UI,
         // so they are used only for settings a test doesn't change. Notifications stay off so tests post nothing.
-        app.launchArguments = ["-MacPulseStorageFixture", fixture.path, "-alertNotifications", "NO"] + extra
+        // Ignore saved window state: a restored full-screen window hides the menu bar the tests click.
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "-MacPulseStorageFixture", fixture.path, "-alertNotifications", "NO"] + extra
         app.launch()
         return app
     }

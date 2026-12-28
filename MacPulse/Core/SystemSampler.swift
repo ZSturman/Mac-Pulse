@@ -6,10 +6,16 @@ import Darwin
 final class SystemSampler: @unchecked Sendable {
     private let host = mach_host_self()
     private var previousCPU: CPUCounters?
+    private var cachedDisk: (reading: DiskReading?, time: TimeInterval)?
+    /// Reading purgeable space costs tens of milliseconds of CPU, and storage changes slowly.
+    static let diskInterval: TimeInterval = 30
 
     deinit { mach_port_deallocate(mach_task_self_, host) }
 
-    func reset() { previousCPU = nil }
+    func reset() {
+        previousCPU = nil
+        cachedDisk = nil
+    }
 
     func sample(includeDisk: Bool = true) -> SystemSnapshot {
         var warnings: [String] = []
@@ -20,9 +26,20 @@ final class SystemSampler: @unchecked Sendable {
         let memory = readMemory()
         if memory == nil { warnings.append("Memory statistics are unavailable.") }
         return SystemSnapshot(date: Date(), cpu: cpu, memory: memory, swapUsed: readSwap(),
-                              disk: includeDisk ? Self.readDisk() : nil,
-                              uptime: ProcessInfo.processInfo.systemUptime,
+                              disk: includeDisk ? currentDisk() : nil,
+                              uptime: Self.timeSinceBoot,
                               thermal: thermalState, warnings: warnings)
+    }
+
+    /// Seconds since startup, including sleep (ProcessInfo.systemUptime stops while the Mac sleeps).
+    static var timeSinceBoot: TimeInterval { TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000 }
+
+    private func currentDisk() -> DiskReading? {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let cachedDisk, now - cachedDisk.time < Self.diskInterval { return cachedDisk.reading }
+        let reading = Self.readDisk()
+        cachedDisk = (reading, now)
+        return reading
     }
 
     private func readCPU() -> CPUCounters? {
@@ -79,7 +96,7 @@ final class SystemSampler: @unchecked Sendable {
         guard let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: keys),
               let total = values.volumeTotalCapacity, let free = values.volumeAvailableCapacity,
               total > 0, free >= 0 else { return nil }
-        // Important-usage capacity adds purgeable space; macOS caches it, so repeated reads are cheap.
+        // Important-usage capacity adds purgeable space. Each read is expensive; see diskInterval.
         let important = values.volumeAvailableCapacityForImportantUsage ?? Int64(free)
         return DiskReading(total: UInt64(total), available: UInt64(free),
                            purgeable: UInt64(max(0, important - Int64(free))))
