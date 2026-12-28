@@ -148,7 +148,7 @@ The app is unsandboxed to inspect accessible processes. The sandboxed widget sho
 
 ## Known issues in 1.0.0
 
-- Mac Pulse used about 8–18% of one CPU core on a busy Mac at the default 2-second interval. Part of that is a costly available-storage check made with every sample. A 5-second interval in Settings reduces how often it runs.
+- With its window on screen, Mac Pulse used about 7–18% of one CPU core on a busy Mac at the default 2-second interval. With the window closed it used about 1–3%. Close the window or choose a 5-second interval in Settings to reduce it.
 - A `KEEP` file protects a folder only when it is directly inside the item being cleaned or beside it, not deeper inside.
 - Cleanup can't tell that a file is open if it hasn't changed in the last day, and it doesn't refuse a folder whose contents it can't fully read. Check the review list before confirming.
 - The bulk cleanup review preselects eligible cleanup commands, which delete permanently. They are marked orange and need a second confirmation.

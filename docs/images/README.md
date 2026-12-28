@@ -22,4 +22,8 @@ Check every image for private process names, folder names and notifications befo
 - [ ] **Storage** (`mac-pulse-storage.png`): the Suggestions tab after a scan, with no personal file names.
 - [ ] **Menu bar** (`mac-pulse-menu-bar.png`): the open panel, with Settings → Show in the menu bar → Always.
 - [ ] **Widgets** (`mac-pulse-widget.png`): small, medium and large, with the sample time visible.
-- [ ] **Social preview**: 1280 × 640 for GitHub (Settings → Social preview) and 1200 × 630 for link previews, made from the Overview capture. Keep important content away from the edges.
+- [ ] **Social preview**: after replacing the Overview capture, run `swift scripts/make-social-card.swift docs/images/mac-pulse-overview.png build/social`. It writes 1280 × 640 (GitHub Settings → Social preview) and 1200 × 630 (link previews).
+
+### Portfolio update, after the new captures
+
+In the portfolio repository, replace `content/projects/mac-pulse/images/overview-optimized.webp`, add the Storage, menu bar and widget images beside it, and list each one under `assets` in `project.json` with a caption. Use the 1200 × 630 card as `images.thumbnail` only if the page looks right with it. Then run `npm run sync:local-projects`, `npm run validate:portfolio` and `npm run build`, and check the page before pushing.

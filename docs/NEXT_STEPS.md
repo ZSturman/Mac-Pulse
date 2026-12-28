@@ -3,20 +3,24 @@
 ## Release status — December 28, 2026
 
 - 1.0.0 is public (December 14, 2026): GitHub release, Homebrew cask, and the portfolio (`/projects/mac-pulse`, `/software`, homepage Selected Work). The public ZIP was downloaded again and checked: checksum matches the cask, Developer ID signature valid, Gatekeeper accepts it as notarized, staple valid, universal.
-- Checks: 113 core checks and the widget sandbox probe pass. UI tests: 5 of 6 passed. `testStorageAlertShowsMenuBarAndOpensStorage` failed: the menu bar item appeared, but **Review Storage** was not found within 5 seconds of clicking it. Cause not established; not rerun.
+- Checks on 1.0.0's code: 113 core checks and the widget sandbox probe pass. UI tests: 5 of 6 passed, twice. `testStorageAlertShowsMenuBarAndOpensStorage` failed because the app reopened in full screen, which hides the menu bar item it clicks. With a normal window (test fix in `fix/1.0.1`), all 6 pass.
 - Readings compared with macOS tools: CPU within 1 point of `top`; app, wired and compressed memory within about 0.02 GB of `vm_stat`; swap and pressure matched `sysctl`; free storage matched `df`. **Uptime is wrong**: 3d 16h shown when `uptime` said 5d 5h, because sleep is excluded.
-- 1.0.0 overhead at the 2-second interval, one-minute averages, on a heavily loaded Mac with memory pressure elevated: 13.4% of one core when opened in the background (window visibility not confirmed), 10.3% on Overview, 8.0% on Processes, 17.9% after switching to Finder. Memory footprint 65–147 MB. `SystemSampler.readDisk()` costs 27–39 ms of CPU per call and runs on every sample; the rest of the system sample costs about 0.005 ms.
+- Overhead at the 2-second interval with memory pressure elevated, on a heavily loaded Mac, so totals are noisy. Window on screen: 1.0.0 used 6.7–17.9% of one core. Window closed: 0.9–1.7% (45-second averages). Memory footprint 65–147 MB. `SystemSampler.readDisk()` costs 27–39 ms of CPU per call and runs on every sample; the rest of the system sample costs about 0.005 ms.
 - Cleanup on disposable folders: symbolic links, linked parents, paths outside home, missing items and recently changed files were refused. A folder moved to the real Trash and back was intact, and the target of a link inside it was untouched. Gaps: a nested `KEEP`, an unreadable subfolder and an open file with an old date were all allowed.
 - Seven fixed cleanup commands delete permanently instead of using the Trash.
 
-### Proposed 1.0.1 (not started; needs approval to release)
+### 1.0.1 — fixes ready on the local branch `fix/1.0.1`; not pushed or released
 
-1. Read available storage at most every 30–60 seconds, then measure overhead again.
-2. Count sleep in uptime (`kern.boottime`).
-3. Refuse cleanup when a `KEEP` file is anywhere inside, or when part of the item can't be read.
-4. Correct the two outdated statements in `GuideView.swift`.
-5. Decide whether permanent commands should start unselected.
-6. Find the cause of the menu bar UI test failure.
+Done, with 117 core checks and all 6 UI tests passing:
+
+- Available storage is read every 30 seconds instead of on every sample.
+- Uptime counts sleep.
+- Cleanup refuses an item with a `KEEP` file at any depth, or one it can't fully read.
+- The guide describes confirmed cleanup correctly.
+
+The storage change removed that call from the profile, but total CPU stayed in the same noisy range (window on screen 7.1–10.6%, closed 0.7–3.2%). What remains is mostly SwiftUI redrawing. Measure again on an idle Mac before changing it.
+
+Open: whether permanent commands should start unselected, and open files with old dates, which cleanup still can't detect. To release: merge, set the version to 1.0.1 in `project.yml`, regenerate the project, add release notes, remove the fixed items from README's known issues, run `scripts/release.sh`, then update the Homebrew cask and the portfolio's download links.
 
 ### Real cleanup test — developer
 
