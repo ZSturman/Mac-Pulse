@@ -14,7 +14,7 @@ Built with SwiftUI, Swift Charts, and WidgetKit. No Python installation, account
 
 Mac Pulse is free. Requires macOS 14 Sonoma or later (Apple silicon or Intel).
 
-- **Download:** [MacPulse-1.0.1.zip](https://github.com/ZSturman/Mac-Pulse/releases/download/v1.0.1/MacPulse-1.0.1.zip) from [Releases](https://github.com/ZSturman/Mac-Pulse/releases) — signed with Developer ID and notarized by Apple. Unzip and move **Mac Pulse** to Applications.
+- **Download:** [MacPulse-1.0.2.zip](https://github.com/ZSturman/Mac-Pulse/releases/download/v1.0.2/MacPulse-1.0.2.zip) from [Releases](https://github.com/ZSturman/Mac-Pulse/releases) — signed with Developer ID and notarized by Apple. Unzip and move **Mac Pulse** to Applications.
 - **Homebrew:**
 
   ```sh
@@ -108,7 +108,7 @@ macOS may ask to let Mac Pulse read Desktop, Documents, Downloads, and other app
 Only a fixed list of regenerable locations in your home folder can be cleaned from Mac Pulse: Xcode DerivedData projects, build output inside projects (`build`/`DerivedData*`, `.build`, Rust `target`, Gradle `build`, `.xcresult` bundles, which are not selected by default), superseded device-support symbols, preview, playground and simulator caches, package-manager caches, app caches in folders named by bundle identifier (not selected by default), and logs. Cleanup is offered only for suggestions that are shown, so small amounts aren't pushed. Personal files, duplicates, downloads, AI models, app data, apps, and backups stay manual: Mac Pulse shows them and opens Finder, nothing more.
 
 1. **Review Cleanup…** (all safe items) or a suggestion's **Move to Trash…** opens a review with two sections: what moves to the Trash, and what is deleted permanently. Each item shows its exact path, estimated size and what happens afterwards. Permanent commands always start unticked.
-2. Items are refused (and can't be selected) when the owning tool is running (for example Xcode or `xcodebuild` for build data, Simulator for simulator caches, the app for its cache; see [Known limitations](#known-limitations) for tools it can't detect), when build data or logs changed in the last day (so active projects are protected), when a `KEEP` file is beside them or anywhere inside, when part of them can't be read, or when they are symbolic links, sit under a linked folder, are on another volume, are owned by another user, or can't be moved.
+2. Items are refused (and can't be selected) when the owning tool is running (for example Xcode or `xcodebuild` for build data, Simulator for simulator caches, the app for its cache, npm or Homebrew for theirs), when build data or logs changed in the last day (so active projects are protected), when a `KEEP` file is beside them or anywhere inside, when part of them can't be read, or when they are symbolic links, sit under a linked folder, are on another volume, are owned by another user, or can't be moved.
 3. After you confirm, every item is checked again immediately before it is acted on; anything that changed since the review is skipped. Folders go to the **Trash**, so they are recoverable until you empty it — Mac Pulse never empties the Trash.
 4. **Cleanup commands** (`xcrun simctl --set testing delete all`, `--set previews delete all`, `delete unavailable`, `brew cleanup --prune=all`, `npm cache clean --force`, `uv cache clean`, `go clean -cache`) are permanent and skip the Trash. They are marked orange, start unticked, need a second confirmation that lists each location and estimate, run without a shell with fixed arguments, are found only in standard locations, and stop after 20 minutes or when you click Stop.
 
@@ -164,7 +164,6 @@ The app is unsandboxed to inspect accessible processes. The sandboxed widget sho
 
 - With its window on screen, Mac Pulse uses noticeably more CPU: 7–18% of one core in tests on a busy Mac at the default 2-second interval. With the window closed it used about 1–3%. Close the window or choose a 5-second interval in Settings to reduce it.
 - Cleanup can't tell that a file is open if it hasn't changed in the last day. It does check whether the related app or tool is running.
-- That check misses tools that run inside another program: npm, pip, Homebrew, CocoaPods, Yarn and Maven. Quit them yourself before cleaning their caches.
 - Sizes are estimates. A cleanup command can remove more or less than shown; the results report what was measured afterwards.
 
 ## Development
@@ -188,7 +187,7 @@ The generated project is included. Open `MacPulse.xcodeproj` and select the **Ma
 ./scripts/capture-screenshots.sh
 ```
 
-Expected output includes `BUILD SUCCEEDED`, `PASS: 124 core checks`, a sandbox probe `PASS`, and `Executed 8 tests, with 1 test skipped and 0 failures`. Cleanup checks in both suites run only on disposable folders in the temporary directory with a fake Trash inside them. UI tests pass `-MacPulseStorageFixture <folder>` (Debug builds only; the Release binary contains none of this): the app then scans and cleans only that folder, uses a simulated process list (`-MacPulseFixtureRunning name,…`), runs no commands, and keeps settings in a separate `com.local.MacPulse.uitest` preferences suite cleared at each launch. The CPU check performs about 0.2 seconds of bounded work in the test process and compares with `getrusage`. The sandbox probe uses a temporary signed test app under `build/`. Neither controls other processes or replaces UI/widget-host validation.
+Expected output includes `BUILD SUCCEEDED`, `PASS: 131 core checks`, a sandbox probe `PASS`, and `Executed 9 tests, with 1 test skipped and 0 failures`. Cleanup checks in both suites run only on disposable folders in the temporary directory with a fake Trash inside them. UI tests pass `-MacPulseStorageFixture <folder>` (Debug builds only; the Release binary contains none of this): the app then scans and cleans only that folder, uses a simulated process list (`-MacPulseFixtureRunning name,…`), runs no commands, and keeps settings in a separate `com.local.MacPulse.uitest` preferences suite cleared at each launch. The CPU check performs about 0.2 seconds of bounded work in the test process and compares with `getrusage`. The sandbox probe uses a temporary signed test app under `build/`. Neither controls other processes or replaces UI/widget-host validation.
 
 Builds reuse `build/DerivedData-mac`. App output: `build/DerivedData-mac/Build/Products/Debug/Mac Pulse.app` (`CONFIGURATION=Release ./scripts/build.sh` builds the optimized copy that `run.sh` installs). Test output: `build/CoreChecks`. Both are ignored by Git.
 
