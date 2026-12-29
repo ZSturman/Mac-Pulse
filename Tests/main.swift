@@ -449,6 +449,52 @@ let cancelled = runSync { () -> CleanupRun in
 check(cancelled.items.map(\.outcome) == [.movedToTrash, .movedToTrash, .cancelled]
       && FileManager.default.fileExists(atPath: derived + "/C3-x"), "cancelling leaves remaining items untouched")
 
+// The world changes between review and cleanup: links swapped in, a KEEP file added, a tool opened mid-batch.
+for name in ["Swap", "Marked", "M1", "M2", "Lie"] { put("Library/Developer/Xcode/DerivedData/\(name)/f.bin") }
+put("Outside/Item/f.bin"); put("Linkable/Item/f.bin")
+let changing = [derivedCandidate("Swap", idle: 0), derivedCandidate("Marked", idle: 0),
+                derivedCandidate("Item", idle: 0, parent: cleanHome + "/Linkable")]
+let changingPreviews = Dictionary(uniqueKeysWithValues: changing.map { ($0.id, guardCheck($0)) })
+check(changingPreviews.values.allSatisfy(\.isAllowed), "all three were allowed when reviewed")
+try! FileManager.default.removeItem(atPath: derived + "/Swap")
+try! FileManager.default.createSymbolicLink(atPath: derived + "/Swap", withDestinationPath: cleanHome + "/Important")
+FileManager.default.createFile(atPath: derived + "/Marked/KEEP", contents: nil)
+try! FileManager.default.removeItem(atPath: cleanHome + "/Linkable")
+try! FileManager.default.createSymbolicLink(atPath: cleanHome + "/Linkable", withDestinationPath: cleanHome + "/Outside")
+let changedRun = runSync { await executor.run(changing, previews: changingPreviews) }
+check(changedRun.items.allSatisfy { $0.outcome == .skipped } && changedRun.movedToTrash == 0
+      && FileManager.default.fileExists(atPath: cleanHome + "/Important/notes.txt")
+      && FileManager.default.fileExists(atPath: cleanHome + "/Outside/Item/f.bin")
+      && FileManager.default.fileExists(atPath: derived + "/Marked/f.bin"),
+      "links swapped in and KEEP files added after the review are caught; their targets are untouched")
+final class CallCounter: @unchecked Sendable { var count = 0 }
+let calls = CallCounter()
+let midBatch = CleanupExecutor(home: cleanHome, running: { calls.count += 1; return RunningSet(names: calls.count > 1 ? ["Xcode"] : []) },
+                               trash: fakeTrasher, resolve: { _ in nil }, freeSpace: { nil })
+check(runSync { await midBatch.run([derivedCandidate("M1", idle: 0), derivedCandidate("M2", idle: 0)], previews: [:]) }.items.map(\.outcome)
+      == [.movedToTrash, .skipped], "opening Xcode during a cleanup protects the remaining items")
+let lying = CleanupExecutor(home: cleanHome, running: { RunningSet() }, trash: { $0 }, resolve: { _ in nil }, freeSpace: { nil })
+let lyingRun = runSync { await lying.run([derivedCandidate("Lie", idle: 0)], previews: [:]) }
+check(lyingRun.items[0].outcome == .failed && lyingRun.movedToTrash == 0, "a move that didn't happen is reported as failed, with no savings")
+
+// Script-based tools appear to the kernel as their interpreter, so their arguments identify them.
+check(RunningSet.scriptTool(["npm install left-pad"]) == "npm" && RunningSet.scriptTool(["node", "/opt/homebrew/bin/npm", "ci"]) == "npm"
+      && RunningSet.scriptTool(["node", "--no-warnings", "/x/npm/bin/npx-cli.js"]) == "npm"
+      && RunningSet.scriptTool(["python3", "-m", "pip", "install"]) == "pip" && RunningSet.scriptTool(["Python", "/x/bin/pip3.15"]) == "pip"
+      && RunningSet.scriptTool(["/bin/bash", "-p", "/opt/homebrew/Library/Homebrew/brew.sh", "install"]) == "brew"
+      && RunningSet.scriptTool(["ruby", "/x/bin/pod", "install"]) == "pod" && RunningSet.scriptTool(["node", "/x/yarn.js"]) == "yarn",
+      "npm, pip, Homebrew, CocoaPods and Yarn are recognized inside their interpreters")
+check(RunningSet.scriptTool(["zsh", "-c", "npm install"]) == nil && RunningSet.scriptTool(["node", "server.js", "npm"]) == "server"
+      && RunningSet.scriptTool([]) == nil, "inline code and later arguments don't count as a running tool")
+try! "sleep 20\n".write(toFile: cleanHome + "/brew.sh", atomically: true, encoding: .utf8)
+let fakeTool = Process()
+fakeTool.executableURL = URL(fileURLWithPath: "/bin/bash")
+fakeTool.arguments = [cleanHome + "/brew.sh"]
+try! fakeTool.run()
+usleep(300_000)
+check(ProcessBlocker.tool("Homebrew", ["brew"]).isRunning(in: RunningSet.current()), "a live script-based tool blocks its cleanup")
+fakeTool.terminate()
+
 // Commands: interruption, timeout, failure, and a missing tool.
 func commandCandidate(_ command: CleanupCommand) -> CleanupCandidate {
     CleanupCandidate(group: "packageCaches", title: command.display, detail: "", method: .command(command), path: cleanHome + "/Important",

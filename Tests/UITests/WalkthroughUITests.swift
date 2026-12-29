@@ -99,6 +99,10 @@ final class WalkthroughUITests: XCTestCase {
         sleep(1)
         keep(window, "cleanup-review")
         app.buttons["Cancel"].firstMatch.click()
+        // The page behind the sheet is rebuilt as it closes; wait before using it.
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.staticTexts["Deletes permanently"])
+        waitForExpectations(timeout: 10)
+        sleep(1)
         for tab in ["Breakdown", "Large & Old", "Duplicates", "History"] {
             let button = app.radioButtons[tab]
             XCTAssertTrue(button.exists, "\(tab) tab")

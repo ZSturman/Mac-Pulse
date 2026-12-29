@@ -45,9 +45,59 @@ struct RunningSet: Sendable {
         let count = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
         var buffer = [CChar](repeating: 0, count: 64)
         for pid in pids.prefix(max(0, count)) where pid > 0 {
-            if proc_name(pid, &buffer, UInt32(buffer.count)) > 0 { set.names.insert(String(cString: buffer)) }
+            guard proc_name(pid, &buffer, UInt32(buffer.count)) > 0 else { continue }
+            let name = String(cString: buffer)
+            set.names.insert(name)
+            // npm, pip, Homebrew and others are scripts, so the kernel reports only their interpreter.
+            if isInterpreter(name), let tool = scriptTool(leadingArguments(of: pid)) { set.names.insert(tool) }
         }
         return set
+    }
+
+    static func isInterpreter(_ name: String) -> Bool {
+        let name = name.lowercased()
+        return ["node", "ruby", "bash", "sh", "zsh"].contains(name) || name.hasPrefix("python")
+    }
+
+    /// The tool an interpreter is running, from its first arguments: `node …/npm-cli.js` is npm. Inline code is ignored.
+    static func scriptTool(_ arguments: [String]) -> String? {
+        guard let first = arguments.first else { return nil }
+        // npm replaces its arguments with a title such as "npm install".
+        if let word = first.split(separator: " ").first, ["npm", "npx", "yarn"].contains(String(word)) { return word == "npx" ? "npm" : String(word) }
+        var rest = arguments.dropFirst()
+        while let argument = rest.popFirst() {
+            if argument == "-m" { return rest.first.map(toolName) }
+            if argument.hasPrefix("-c") || argument == "-e" { return nil }
+            if !argument.hasPrefix("-") { return toolName(argument) }
+        }
+        return nil
+    }
+
+    private static func toolName(_ path: String) -> String {
+        var name = (path as NSString).lastPathComponent
+        for suffix in [".js", ".cjs", ".py", ".rb", ".sh", "-cli"] where name.hasSuffix(suffix) { name.removeLast(suffix.count) }
+        if name == "npx" { return "npm" }
+        if name.hasPrefix("pip"), name.dropFirst(3).allSatisfy({ $0.isNumber || $0 == "." }) { return "pip" }
+        return name
+    }
+
+    /// Up to eight leading arguments of a process you own. Environment variables are never decoded.
+    private static func leadingArguments(of pid: pid_t) -> [String] {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var length = 0
+        guard sysctl(&mib, 3, nil, &length, nil, 0) == 0, length > 4 else { return [] }
+        var bytes = [UInt8](repeating: 0, count: length)
+        guard sysctl(&mib, 3, &bytes, &length, nil, 0) == 0, length > 4 else { return [] }
+        let count = bytes.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
+        guard count > 0, let pathEnd = bytes[4..<length].firstIndex(of: 0) else { return [] }
+        var rest = bytes[pathEnd..<length].drop(while: { $0 == 0 })
+        var arguments: [String] = []
+        for _ in 0..<min(count, 8) {
+            guard let end = rest.firstIndex(of: 0) else { break }
+            arguments.append(String(decoding: rest[..<end], as: UTF8.self))
+            rest = rest[(end + 1)...]
+        }
+        return arguments
     }
 }
 
@@ -256,7 +306,7 @@ enum CleanupPlanner {
             ("Library/Caches/Yarn", "Yarn cache", .tool("Yarn", ["yarn"]), true),
             ("Library/Caches/pip", "pip cache", .tool("pip", ["pip", "pip3"]), true),
             (".gradle/caches", "Gradle caches", .gradle, true),
-            (".m2/repository", "Maven repository", .tool("Maven", ["mvn"]), false),
+            (".m2/repository", "Maven repository", .tool("Maven", ["mvn", "java"]), false),
             ("Library/Caches/ms-playwright", "Playwright browsers", .tool("Playwright", ["playwright"]), false),
         ]
         for (relative, title, blocker, selected) in trashCaches {

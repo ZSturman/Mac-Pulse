@@ -135,6 +135,35 @@ final class MacPulseUITests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.appendingPathComponent(".FakeTrash").path))
     }
 
+    /// A locked folder can't be moved. The app says so, leaves it in place, and cleans it once it's unlocked.
+    func testFailedItemIsReportedAndCanBeRetried() throws {
+        let project = fixture.appendingPathComponent("Library/Developer/Xcode/DerivedData/OldProject-abcdefghijklmnopqrstuvwxyz").path
+        XCTAssertEqual(chflags(project, UInt32(UF_IMMUTABLE)), 0)
+        defer { chflags(project, 0) }
+        let app = launch()
+        openStorage(app)
+        app.buttons["scanStorage"].click()
+        func cleanUp() {
+            XCTAssertTrue(app.buttons["reviewAllCleanup"].waitForExistence(timeout: 60))
+            app.buttons["reviewAllCleanup"].click()
+            let confirm = app.buttons["confirmCleanup"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 30))
+            expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: confirm)
+            waitForExpectations(timeout: 30)
+            confirm.click()
+        }
+        cleanUp()
+        XCTAssertTrue(app.staticTexts["Cleanup finished with 1 item not completed"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Failed"].exists)
+        XCTAssertFalse(app.buttons["Show Trash"].exists, "nothing was moved, so no Trash link")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: project))
+        app.buttons["Done"].click()
+        chflags(project, 0)
+        cleanUp()
+        XCTAssertTrue(app.staticTexts["Cleanup finished"].waitForExistence(timeout: 30), "the same item can be cleaned after the cause is fixed")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: project))
+    }
+
     func testStorageAlertShowsMenuBarAndOpensStorage() {
         // A threshold above any real disk makes the storage alert active immediately (this run only).
         let app = launch(["-storageAlertThreshold", "100000", "-menuBarMode", "alerts"])
