@@ -1,5 +1,22 @@
 # Mac Pulse continuation
 
+## Release status — December 29, 2026
+
+**1.0.2 (build 3)** makes cleanup more conservative and fixes a missed check. SHA-256 `01d76757…986fd1`, built from `b929314`.
+
+- **Defaults:** only folders that tools alone write to start ticked. On the development Mac that went from 73 items (56.6 GB) to 8 (3.5 GB). Build folders in projects, device symbols, app caches and logs start unticked.
+- **Release files:** folders holding app packages, Xcode archives, installers, signing keys or (in build folders) compressed files are never preselected, even when reviewed alone.
+- **Permanent commands:** the executor skips them unless they were confirmed separately.
+- **Running tools:** npm, pip, Homebrew, CocoaPods and Yarn are recognized inside `node`, `python`, `ruby` and `bash`. Any running Java program blocks the Maven and Gradle caches.
+- **Tests:** 160 core checks, 9 UI tests, widget sandbox probe.
+- **Real cleanup, done once:** the release build moved one 311 MB DerivedData folder (2,705 files) to the Trash. It was moved back, and every file's contents, dates and permissions matched.
+
+**Open:** release files are recognized by type only, so a shipped `.app` or `.dSYM` in a build folder isn't. No permanent command has run on real data from the installed app. Intel and macOS 14–26 are untested. Window-open CPU use is unchanged.
+
+**Rollback:** mark v1.0.1 as latest on GitHub, revert the cask and portfolio commits, and reinstall 1.0.1. Both versions read each other's history file.
+
+---
+
 ## Release status — December 28, 2026
 
 **1.0.1 (build 2)** fixes the problems found in the 1.0.0 review: permanent commands start unticked, the review separates Trash from permanent deletion, the unavailable-simulator estimate is correct, `KEEP` files protect at any depth, partly unreadable items are refused, uptime counts sleep, and available storage is read every 30 seconds.
@@ -14,7 +31,7 @@
 **Open:**
 - Reduce CPU use while the window is on screen. Most of it is SwiftUI redrawing. Measure on an idle Mac first.
 - Cleanup can't detect an open file that hasn't changed in the last day.
-- 1.0.1 doesn't notice npm, pip, Homebrew, CocoaPods, Yarn or Maven running, because they run inside `node`, `python`, `ruby`, `bash` or `java`. Fixed and tested on the local branch `fix/1.0.2-tool-detection`; not released.
+- 1.0.1 doesn't notice npm, pip, Homebrew, CocoaPods, Yarn or Maven running (fixed in 1.0.2).
 - An alert can stay in the menu bar for up to 30 seconds after pressure returns to Normal, so the panel can briefly show both.
 - Untested: Intel, macOS 14–26, and a real cleanup command from the installed app.
 - Launch post drafts are kept locally in `docs/LAUNCH.md` (not published).
