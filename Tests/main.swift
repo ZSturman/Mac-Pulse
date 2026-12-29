@@ -346,6 +346,16 @@ check(permanentPlanned.allSatisfy { CleanupPlanner.initialSelection([$0], checks
       "a permanent command reviewed alone still has to be ticked; a single Trash item does not")
 check(CleanupPlanner.initialSelection([appCache[0]], checks: [appCache[0].id: CleanupCheck(size: 1, modified: nil, itemCount: 1, refusal: "no")]).isEmpty,
       "refused items are never preselected")
+let buildReport = StorageReport(date: now, duration: 1, home: fakeHome, roots: fakeReport.roots, largeFiles: [], installers: [], duplicateCandidates: [],
+    artifacts: [ProjectArtifact(path: fakeHome + "/Code/App/build/DerivedData-mac", kind: .xcodeBuild, size: gb, modified: now.addingTimeInterval(-90 * 86_400)),
+                ProjectArtifact(path: fakeHome + "/Code/Droid/app/build", kind: .gradleBuild, size: gb, modified: now.addingTimeInterval(-90 * 86_400))],
+    protectedPaths: [], fileCount: 1)
+let buildPlan = CleanupPlanner.candidates(report: buildReport, inventory: fakeInventory, now: now)
+let buildSelection = CleanupPlanner.initialSelection(buildPlan, checks: Dictionary(uniqueKeysWithValues: buildPlan.map { ($0.id, allowedCheck) }))
+let preselected = buildPlan.filter { buildSelection.contains($0.id) }
+check(buildPlan.filter { $0.group == "projectBuilds" }.count == 2 && buildPlan.contains { $0.group == "deviceSupport" } && !preselected.isEmpty
+      && Set(preselected.map(\.group)).isSubset(of: ["derivedData", "simulatorCaches", "packageCaches"]),
+      "only tool-owned folders start ticked; build folders in your projects, device symbols, logs and app caches do not (\(Set(preselected.map(\.group))))")
 let unavailableSims = planned.first { $0.method == .command(.deleteUnavailableSimulators) }!
 check(unavailableSims.reviewSize(allowedCheck) == unavailableSims.estimatedSize && unavailableSims.estimatedSize < 90 * gb
       && appCache[0].reviewSize(allowedCheck) == 90 * gb,
@@ -477,6 +487,47 @@ let lying = CleanupExecutor(home: cleanHome, running: { RunningSet() }, trash: {
 let lyingRun = runSync { await lying.run([derivedCandidate("Lie", idle: 0)], previews: [:]) }
 check(lyingRun.items[0].outcome == .failed && lyingRun.movedToTrash == 0, "a move that didn't happen is reported as failed, with no savings")
 
+// Release files: never preselected (even alone), named in the review, and compared again just before moving.
+let releaseNames = ["app-release.apk", "app-release.aab", "bundle.apks", "App.ipa", "App.xcarchive/Info.plist", "App-1.0.dmg", "Setup.pkg",
+                    "Setup.mpkg", "Tool.xip", "Setup.msi", "App.msix", "Setup.exe", "tool.deb", "tool.rpm", "Tool.AppImage", "upload.jks",
+                    "release.keystore", "Certificates.p12", "AuthKey.p8", "MacPulse-1.0.2.ZIP", "release.tar.gz"]
+for (index, name) in releaseNames.enumerated() {
+    let folder = "Rel\(index)-x"
+    put("Library/Developer/Xcode/DerivedData/\(folder)/Build/deep/outputs/\(name)")
+    let item = derivedCandidate(folder), result = guardCheck(item)
+    check(result.isAllowed && result.releaseFiles == [name.split(separator: "/").map(String.init)[0]]
+          && CleanupPlanner.initialSelection([item], checks: [item.id: result]).isEmpty
+          && CleanupPlanner.initialSelection([item, derivedCandidate("Old-c")], checks: [item.id: result, derived + "/Old-c": guardCheck(derivedCandidate("Old-c"))]) == [derived + "/Old-c"],
+          "a folder holding \(name) is never preselected")
+}
+put("Library/Developer/Xcode/DerivedData/Plain-x/Build/app.o")
+check(guardCheck(derivedCandidate("Plain-x")).releaseFiles.isEmpty, "ordinary build output has no release files")
+put("Library/Caches/Yarn/v6/left-pad.zip")
+let yarnItem = CleanupCandidate(group: "packageCaches", title: "Yarn cache", detail: "", method: .trash, path: cleanHome + "/Library/Caches/Yarn",
+    allowedParent: cleanHome + "/Library/Caches", estimatedSize: 1, modified: nil, minimumIdle: 0, consequence: "", blockers: [], selectedByDefault: true)
+check(guardCheck(yarnItem).releaseFiles.isEmpty, "compressed downloads in a package cache are normal")
+put("Library/Caches/Yarn/v6/installer.dmg")
+check(guardCheck(yarnItem).releaseFiles == ["installer.dmg"], "an installer in a package cache still counts")
+let lateItem = derivedCandidate("Plain-x"), latePreview = guardCheck(lateItem)
+put("Library/Developer/Xcode/DerivedData/Plain-x/Build/app-release.aab", kilobytes: 1, daysOld: 30)
+let lateRun = runSync { await executor.run([lateItem], previews: [lateItem.id: latePreview]) }
+check(lateRun.items[0].outcome == .skipped && lateRun.items[0].message?.contains("Release files were added") == true
+      && FileManager.default.fileExists(atPath: derived + "/Plain-x/Build/app-release.aab"),
+      "a release file with an old date added after the review stops that item")
+
+// Permanent deletion needs its own confirmation in the engine, whatever the window does.
+put("Unconfirmed/a.bin")
+let unconfirmedItem = CleanupCandidate(group: "packageCaches", title: "", detail: "", method: .command(.uvCacheClean), path: cleanHome + "/Unconfirmed",
+    allowedParent: cleanHome + "/Unconfirmed", estimatedSize: 1, modified: nil, minimumIdle: 0, consequence: "", blockers: [], selectedByDefault: true)
+let deleting = CleanupExecutor(home: cleanHome, running: { RunningSet() }, trash: fakeTrasher,
+    resolve: { _ in ResolvedCommand(executable: "/bin/rm", arguments: [cleanHome + "/Unconfirmed/a.bin"], environment: [:]) }, freeSpace: { nil })
+let unconfirmedRun = runSync { await deleting.run([unconfirmedItem], previews: [:]) }
+check(unconfirmedRun.items[0].outcome == .skipped && unconfirmedRun.items[0].message?.contains("wasn't confirmed") == true
+      && FileManager.default.fileExists(atPath: cleanHome + "/Unconfirmed/a.bin"), "an unconfirmed permanent command never runs")
+let confirmedRun = runSync { await deleting.run([unconfirmedItem], previews: [:], confirmedPermanent: [unconfirmedItem.id]) }
+check(confirmedRun.items[0].outcome == .reclaimed && !FileManager.default.fileExists(atPath: cleanHome + "/Unconfirmed/a.bin"),
+      "the same command runs once confirmed")
+
 // Script-based tools appear to the kernel as their interpreter, so their arguments identify them.
 check(RunningSet.scriptTool(["npm install left-pad"]) == "npm" && RunningSet.scriptTool(["node", "/opt/homebrew/bin/npm", "ci"]) == "npm"
       && RunningSet.scriptTool(["node", "--no-warnings", "/x/npm/bin/npx-cli.js"]) == "npm"
@@ -510,7 +561,7 @@ func commandExecutor(_ executable: String, _ arguments: [String], timeout: TimeI
 }
 let started = Date()
 let interrupted = runSync { () -> CleanupRun in
-    let task = Task { await commandExecutor("/bin/sleep", ["30"]).run([commandCandidate(.npmCacheClean)], previews: [:]) }
+    let task = Task { await commandExecutor("/bin/sleep", ["30"]).run([commandCandidate(.npmCacheClean)], previews: [:], confirmedPermanent: ["command:npmCacheClean"]) }
     try? await Task.sleep(for: .milliseconds(500))
     task.cancel()
     return await task.value
@@ -527,11 +578,11 @@ let preCancelled = runSync { () -> (CommandRunner.Status, String) in
 }
 check(preCancelled.0 == .interrupted && Date().timeIntervalSince(preStarted) < 10,
       "a stop that arrives just before a command launches still terminates it")
-let timedOut = runSync { await commandExecutor("/bin/sleep", ["30"], timeout: 0.5).run([commandCandidate(.uvCacheClean)], previews: [:]) }
+let timedOut = runSync { await commandExecutor("/bin/sleep", ["30"], timeout: 0.5).run([commandCandidate(.uvCacheClean)], previews: [:], confirmedPermanent: ["command:uvCacheClean"]) }
 check(timedOut.items.first?.outcome == .interrupted && timedOut.items.first?.message?.contains("Stopped after") == true,
       "a command that runs too long is stopped")
-let failedCommand = runSync { await commandExecutor("/usr/bin/false", []).run([commandCandidate(.goCleanCache)], previews: [:]) }
-let missingTool = runSync { await executor.run([commandCandidate(.homebrewCleanup)], previews: [:]) }
+let failedCommand = runSync { await commandExecutor("/usr/bin/false", []).run([commandCandidate(.goCleanCache)], previews: [:], confirmedPermanent: ["command:goCleanCache"]) }
+let missingTool = runSync { await executor.run([commandCandidate(.homebrewCleanup)], previews: [:], confirmedPermanent: ["command:homebrewCleanup"]) }
 check(failedCommand.items.first?.outcome == .failed && missingTool.items.first?.outcome == .skipped
       && missingTool.items.first?.message?.contains("brew cleanup --prune=all") == true,
       "failed commands and missing tools are reported, with the command to run by hand")
@@ -541,7 +592,7 @@ put("Partial/a.bin", kilobytes: 512); put("Partial/b.bin", kilobytes: 512)
 let partialItem = CleanupCandidate(group: "packageCaches", title: "partial", detail: "", method: .command(.uvCacheClean), path: cleanHome + "/Partial",
     allowedParent: cleanHome + "/Partial", estimatedSize: 900 << 30, modified: nil, minimumIdle: 0, consequence: "", blockers: [], selectedByDefault: false)
 let partialRun = runSync { await commandExecutor("/bin/rm", [cleanHome + "/Partial/a.bin", cleanHome + "/Partial/missing.bin"])
-    .run([partialItem], previews: [:]) }
+    .run([partialItem], previews: [:], confirmedPermanent: [partialItem.id]) }
 check(partialRun.items[0].outcome == .failed && partialRun.items[0].bytes >= 500_000 && partialRun.items[0].bytes < 600_000
       && partialRun.reclaimed == partialRun.items[0].bytes && partialRun.problems.count == 1
       && FileManager.default.fileExists(atPath: cleanHome + "/Partial/b.bin"),

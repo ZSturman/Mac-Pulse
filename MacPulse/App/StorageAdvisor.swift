@@ -188,8 +188,8 @@ struct StorageAdvisor {
         let total = builds.reduce(0) { $0 + $1.size }
         guard total >= 200_000_000 else { return nil }
         return StorageSuggestion(id: "projectBuilds", title: "Build output inside your projects",
-            summary: "Build folders, DerivedData copies, and test result bundles stored next to project sources. They are recreated by the next build or test run.",
-            reclaimable: total, safety: .safe,
+            summary: "Build folders, DerivedData copies, and test result bundles stored next to project sources. The next build recreates them, but release packages and test results inside can't be recreated exactly.",
+            reclaimable: total, safety: .review,
             steps: ["Keep any result bundles you cite as evidence.", "Move the others to the Trash, or run your project's clean command."],
             items: builds.prefix(15).map {
                 SuggestionItem(title: "\(($0.project as NSString).lastPathComponent) · \($0.name)",
@@ -233,8 +233,8 @@ struct StorageAdvisor {
         let total = removable.reduce(0) { $0 + $1.size }
         guard total >= 200_000_000 else { return nil }
         return StorageSuggestion(id: "deviceSupport", title: "Debug symbols for older device versions",
-            summary: "Xcode copies several gigabytes of symbols for each OS version of every device you connect. The most recent version for each device is kept out of this list; the others are copied again if you connect a device running that version.",
-            reclaimable: total, safety: .safe,
+            summary: "Xcode copies several gigabytes of symbols for each OS version of every device you connect. The most recent version for each device is kept out of this list; the others are needed to read crash reports from those versions, and Xcode can copy them again only from a device still running them.",
+            reclaimable: total, safety: .review,
             steps: ["Show each folder in Finder and move it to the Trash."],
             items: removable.sorted { $0.size > $1.size })
     }

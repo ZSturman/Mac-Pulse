@@ -83,7 +83,7 @@ struct CleanupSheet: View {
         }
         .confirmationDialog("Permanently delete data with \(permanent.count) command\(permanent.count == 1 ? "" : "s")?",
                             isPresented: $confirmingPermanent) {
-            Button("Delete Permanently", role: .destructive) { storage.performCleanup() }
+            Button("Delete Permanently", role: .destructive) { storage.performCleanup(permanentConfirmed: true) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(permanent.map { "\($0.method.title)\n\($0.path.abbreviatingHome(storage.environment.home)) · about \(MetricFormat.disk(size([$0])))" }
@@ -115,6 +115,7 @@ struct CleanupSheet: View {
     }
 
     private func primaryTitle(trash: Int, permanent: Int) -> String {
+        if trash + permanent == 0 { return "Nothing Selected" }
         if permanent == 0 { return trash == 1 ? "Move 1 Item to Trash" : "Move \(trash) Items to Trash" }
         return trash == 0 ? "Delete \(permanent) Permanently…" : "Trash \(trash), Delete \(permanent) Permanently…"
     }
@@ -223,6 +224,11 @@ private struct CandidateRow: View {
                 Text(candidate.consequence).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if case .command(let command) = candidate.method, let extra = command.alsoAffects {
                     Text(extra).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+                if let files = check?.releaseFiles, let first = files.first {
+                    Label("Contains \(first)\(files.count > 1 ? " and \(files.count - 1) more release file\(files.count == 2 ? "" : "s")" : ""). Keep a copy before you tick this.",
+                          systemImage: "shippingbox.fill")
+                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
                 if let refusal = check?.refusal {
                     Label(refusal, systemImage: "lock.fill").font(.caption).foregroundStyle(.orange)

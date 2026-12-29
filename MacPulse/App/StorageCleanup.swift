@@ -200,6 +200,8 @@ struct CleanupCheck: Sendable {
     let itemCount: Int
     /// Why the item must not be cleaned now; nil when it may be.
     let refusal: String?
+    /// Installers, app packages, archives or signing keys inside the item, by name. Never preselected.
+    var releaseFiles: [String] = []
     var isAllowed: Bool { refusal == nil }
 }
 
@@ -259,7 +261,7 @@ enum CleanupPlanner {
                 consequence: artifact.kind == .testResults
                     ? "Test results can't be regenerated exactly. Keep bundles you cite as evidence (a KEEP file protects a folder)."
                     : "Rebuilt by \(artifact.kind.restore).",
-                blockers: blockers, selectedByDefault: artifact.kind != .testResults))
+                blockers: blockers, selectedByDefault: false))
         }
 
         for platform in ["iOS", "watchOS", "tvOS", "visionOS", "macOS"] {
@@ -268,7 +270,7 @@ enum CleanupPlanner {
             let byModel = Dictionary(grouping: entry.children.filter(\.isDirectory)) { StorageAdvisor.deviceModel($0.name) }
             let newest = Set(byModel.values.compactMap { $0.max { ($0.modified ?? .distantPast) < ($1.modified ?? .distantPast) }?.path })
             trashChildren(of: folder, group: "deviceSupport", idle: 0, blockers: [.xcode],
-                          consequence: "Xcode copies these symbols again if you connect a device running this version.",
+                          consequence: "Needed to read crash reports from this version. Xcode can copy these symbols again only from a device still running it.", selected: false,
                           include: { $0.isDirectory && !newest.contains($0.path) })
         }
 
@@ -339,7 +341,7 @@ enum CleanupPlanner {
         }
 
         trashChildren(of: path("Library/Logs"), group: "logs", minimum: 10_000_000, blockers: [],
-                      consequence: "Old log records are only needed for troubleshooting.")
+                      consequence: "Old log records are only needed for troubleshooting, but they can't be recreated.", selected: false)
         return list
     }
 
@@ -350,9 +352,10 @@ enum CleanupPlanner {
                          consequence: consequence, blockers: command.blockers, selectedByDefault: false)
     }
 
-    /// What a review starts with ticked. Permanent commands are never included; the user has to tick each one.
+    /// What a review starts with ticked: only folders that tools alone write to. Anything inside your projects starts
+    /// unticked, as does any item holding release files, even when reviewed alone. Permanent commands are never included.
     static func initialSelection(_ items: [CleanupCandidate], checks: [String: CleanupCheck]) -> Set<String> {
-        let allowed = items.filter { $0.method.isRecoverable && checks[$0.id]?.isAllowed == true }
+        let allowed = items.filter { $0.method.isRecoverable && checks[$0.id]?.isAllowed == true && checks[$0.id]?.releaseFiles.isEmpty == true }
         // Reviewing one item on its own is a choice of that item.
         return Set((items.count == 1 ? allowed : allowed.filter(\.selectedByDefault)).map(\.id))
     }
@@ -416,14 +419,16 @@ struct CleanupGuard: Sendable {
             return CleanupCheck(size: 0, modified: nil, itemCount: 0, refusal: refusal)
         }
         let measured = await Self.measure(candidate.path)
-        let hasNestedKeep = candidate.method == .trash && Self.containsKeepFile(candidate.path)
+        let contents = candidate.method == .trash ? Self.inspect(candidate.path, archives: ["derivedData", "projectBuilds"].contains(candidate.group))
+            : (keep: false, releaseFiles: [])
         func refuse(_ reason: String) -> CleanupCheck {
-            CleanupCheck(size: measured.size, modified: measured.modified, itemCount: measured.count, refusal: reason)
+            CleanupCheck(size: measured.size, modified: measured.modified, itemCount: measured.count, refusal: reason,
+                         releaseFiles: contents.releaseFiles)
         }
         if !blocking.isEmpty {
             return refuse("Quit \(ListFormatter.localizedString(byJoining: blocking)) first.")
         }
-        if hasNestedKeep { return refuse("It is marked to keep (a KEEP file is inside it).") }
+        if contents.keep { return refuse("It is marked to keep (a KEEP file is inside it).") }
         // An unread folder could hide recent changes or a KEEP file.
         if candidate.method == .trash, measured.unreadable > 0 { return refuse("Part of it can't be read, so it can't be checked.") }
         if candidate.minimumIdle > 0, let modified = measured.modified, now.timeIntervalSince(modified) < candidate.minimumIdle {
@@ -432,11 +437,16 @@ struct CleanupGuard: Sendable {
         if let previous, previous.isAllowed {
             let difference = measured.size > previous.size ? measured.size - previous.size : previous.size - measured.size
             let newer = (measured.modified ?? .distantPast) > (previous.modified ?? .distantPast).addingTimeInterval(1)
+            // Copied files can keep old dates, so new release files are compared by name.
+            if !Set(contents.releaseFiles).isSubset(of: previous.releaseFiles) {
+                return refuse("Release files were added since you reviewed it. Review it again.")
+            }
             if newer || difference > max(previous.size / 10, 50_000_000) {
                 return refuse("It changed since you reviewed it. Review it again.")
             }
         }
-        return CleanupCheck(size: measured.size, modified: measured.modified, itemCount: measured.count, refusal: nil)
+        return CleanupCheck(size: measured.size, modified: measured.modified, itemCount: measured.count, refusal: nil,
+                            releaseFiles: contents.releaseFiles)
     }
 
     static func measure(_ path: String) async -> (size: UInt64, modified: Date?, count: Int, unreadable: Int) {
@@ -450,18 +460,29 @@ struct CleanupGuard: Sendable {
         return (entry?.size ?? 0, entry?.modified, entry?.fileCount ?? 0, entry?.unreadable ?? 1)
     }
 
-    /// Whether a KEEP file exists at any depth. Symbolic links are not followed.
-    static func containsKeepFile(_ path: String) -> Bool {
-        guard let cPath = strdup(path) else { return true }
+    /// App packages, installers, Xcode archives and signing keys: hard or impossible to recreate exactly.
+    static let releaseExtensions: Set<String> = ["apk", "apks", "aab", "ipa", "xcarchive", "dmg", "pkg", "mpkg", "xip", "msi", "msix",
+                                                 "appx", "exe", "deb", "rpm", "appimage", "jks", "keystore", "p12", "pfx", "p8"]
+    /// Compressed files are normal in download caches, so they count only in build folders.
+    static let archiveExtensions: Set<String> = ["zip", "tgz", "gz", "xz", "bz2", "7z", "tar"]
+
+    /// Looks for a KEEP file and for release files at any depth, by name. Symbolic links are not followed.
+    /// Returns every distinct release file name, so two checks can be compared.
+    static func inspect(_ path: String, archives: Bool) -> (keep: Bool, releaseFiles: [String]) {
+        guard let cPath = strdup(path) else { return (true, []) }
         defer { free(cPath) }
         var arguments: [UnsafeMutablePointer<CChar>?] = [cPath, nil]
-        guard let fts = fts_open(&arguments, FTS_PHYSICAL | FTS_NOCHDIR | FTS_NOSTAT | FTS_XDEV, nil) else { return true }
+        guard let fts = fts_open(&arguments, FTS_PHYSICAL | FTS_NOCHDIR | FTS_NOSTAT | FTS_XDEV, nil) else { return (true, []) }
         defer { fts_close(fts) }
+        var found: Set<String> = []
         while let item = fts_read(fts) {
-            guard item.pointee.fts_level > 0, item.pointee.fts_namelen == 4 else { continue }
-            if (String(cString: item.pointee.fts_path) as NSString).lastPathComponent == "KEEP" { return true }
+            guard item.pointee.fts_info != UInt16(FTS_DP) else { continue }
+            let name = (String(cString: item.pointee.fts_path) as NSString).lastPathComponent
+            if name == "KEEP", item.pointee.fts_level > 0 { return (true, []) }
+            let type = (name as NSString).pathExtension.lowercased()
+            if releaseExtensions.contains(type) || (archives && archiveExtensions.contains(type)) { found.insert(name) }
         }
-        return false
+        return (false, found.sorted())
     }
 }
 
@@ -581,8 +602,8 @@ final class CleanupExecutor: @unchecked Sendable {
     }
 
     /// Cleans items one at a time, revalidating each immediately before acting. Cancelling stops before the
-    /// next item and terminates a running command.
-    func run(_ candidates: [CleanupCandidate], previews: [String: CleanupCheck],
+    /// next item and terminates a running command. Permanent commands run only if their id is in `confirmedPermanent`.
+    func run(_ candidates: [CleanupCandidate], previews: [String: CleanupCheck], confirmedPermanent: Set<String> = [],
              progress: @Sendable (Int, CleanupCandidate) -> Void = { _, _ in }) async -> CleanupRun {
         var run = CleanupRun(started: now(), finished: now(), freeBefore: freeSpace(), freeAfter: nil, items: [])
         for (index, candidate) in candidates.enumerated() {
@@ -591,6 +612,12 @@ final class CleanupExecutor: @unchecked Sendable {
                                            outcome: .cancelled)
             if Task.isCancelled {
                 result.message = "Stopped before this item."
+                run.items.append(result)
+                continue
+            }
+            guard candidate.method.isRecoverable || confirmedPermanent.contains(candidate.id) else {
+                result.outcome = .skipped
+                result.message = "Permanent deletion wasn't confirmed."
                 run.items.append(result)
                 continue
             }

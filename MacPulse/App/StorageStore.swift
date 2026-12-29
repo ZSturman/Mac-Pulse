@@ -262,12 +262,14 @@ final class StorageStore: ObservableObject {
         cleanup = current
     }
 
-    /// Performs the selected items after the user confirmed them in the review.
-    func performCleanup() {
+    /// Performs the selected items after the user confirmed them in the review. Permanent commands also need the
+    /// second confirmation; without it they are skipped.
+    func performCleanup(permanentConfirmed: Bool = false) {
         guard var session = cleanup, case .reviewing = session.stage else { return }
         let items = session.selectedCandidates
         guard !items.isEmpty else { return }
         let previews = session.checks
+        let confirmed = permanentConfirmed ? Set(items.filter { !$0.method.isRecoverable }.map(\.id)) : []
         session.stage = .running(index: 0, title: items[0].title)
         cleanup = session
         let id = session.id
@@ -275,7 +277,7 @@ final class StorageStore: ObservableObject {
         cleanupTask = Task {
             let executor = environment.makeExecutor()
             let run = await Self.background {
-                await executor.run(items, previews: previews) { index, candidate in
+                await executor.run(items, previews: previews, confirmedPermanent: confirmed) { index, candidate in
                     Task { @MainActor in
                         guard var current = store.cleanup, current.id == id, case .running = current.stage else { return }
                         current.stage = .running(index: index, title: candidate.title)

@@ -164,6 +164,34 @@ final class MacPulseUITests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: project))
     }
 
+    /// A folder holding a release bundle, and build folders inside projects, start unticked and say why.
+    func testReleaseFilesAndProjectBuildsStartUnticked() throws {
+        let bundle = fixture.appendingPathComponent("Library/Developer/Xcode/DerivedData/Shipped-abcdefghijklmnopqrstuvwxyz/outputs/app-release.aab")
+        try write(bundle, megabytes: 60, daysOld: 40)
+        let build = fixture.appendingPathComponent("Code/App/DerivedData-mac/data.bin")
+        try write(build, megabytes: 520, daysOld: 40)
+        let app = launch()
+        openStorage(app)
+        app.buttons["scanStorage"].click()
+        XCTAssertTrue(app.buttons["reviewAllCleanup"].waitForExistence(timeout: 60))
+        app.buttons["reviewAllCleanup"].click()
+        let old = app.checkBoxes["Include OldProject"]
+        XCTAssertTrue(old.waitForExistence(timeout: 30))
+        XCTAssertEqual(old.value as? Int, 1)
+        XCTAssertEqual(app.checkBoxes["Include Shipped"].value as? Int, 0, "a release bundle keeps its folder unticked")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "value CONTAINS 'Contains app-release.aab'")).firstMatch.exists)
+        let project = app.checkBoxes["Include App · DerivedData-mac"]
+        XCTAssertTrue(project.waitForExistence(timeout: 5), "the project's build folder is offered")
+        XCTAssertEqual(project.value as? Int, 0, "build folders inside projects start unticked")
+        XCTAssertEqual(app.buttons["confirmCleanup"].label, "Move 1 Item to Trash")
+        old.click()
+        XCTAssertEqual(app.buttons["confirmCleanup"].label, "Nothing Selected")
+        XCTAssertFalse(app.buttons["confirmCleanup"].isEnabled)
+        app.buttons["Cancel"].firstMatch.click()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bundle.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: build.path))
+    }
+
     func testStorageAlertShowsMenuBarAndOpensStorage() {
         // A threshold above any real disk makes the storage alert active immediately (this run only).
         let app = launch(["-storageAlertThreshold", "100000", "-menuBarMode", "alerts"])

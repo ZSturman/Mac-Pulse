@@ -299,13 +299,15 @@ private struct SuggestionsSection: View {
             }
             let safeItems = storage.candidates.filter(\.selectedByDefault)
             let permanentCount = storage.candidates.filter { !$0.method.isRecoverable }.count
-            if !safeItems.isEmpty || permanentCount > 0 {
+            let optionalCount = storage.candidates.count - safeItems.count - permanentCount
+            if !storage.candidates.isEmpty {
                 HStack(spacing: 12) {
                     Image(systemName: "sparkles").foregroundStyle(.green)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Clean up rebuildable data").font(.callout.weight(.semibold))
                         Text((safeItems.isEmpty ? "Review what is available before anything happens."
                               : "Review \(safeItems.count) item\(safeItems.count == 1 ? "" : "s") (about \(MetricFormat.disk(safeItems.reduce(0) { $0 + $1.estimatedSize }))) for the Trash before anything happens.")
+                             + (optionalCount > 0 ? " \(optionalCount) more start\(optionalCount == 1 ? "s" : "") unticked for you to check." : "")
                              + (permanentCount > 0 ? " \(permanentCount) permanent command\(permanentCount == 1 ? "" : "s") also available, off by default." : "")
                              + " Items in use, open apps, and recent changes are protected.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
