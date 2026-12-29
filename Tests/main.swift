@@ -484,6 +484,8 @@ check(RunningSet.scriptTool(["npm install left-pad"]) == "npm" && RunningSet.scr
       && RunningSet.scriptTool(["/bin/bash", "-p", "/opt/homebrew/Library/Homebrew/brew.sh", "install"]) == "brew"
       && RunningSet.scriptTool(["ruby", "/x/bin/pod", "install"]) == "pod" && RunningSet.scriptTool(["node", "/x/yarn.js"]) == "yarn",
       "npm, pip, Homebrew, CocoaPods and Yarn are recognized inside their interpreters")
+check(RunningSet.scriptTool(["node", "/p/app/.yarn/releases/yarn-1.22.19.cjs", "install"]) == "yarn"
+      && RunningSet.scriptTool(["node", "/p/yarn-helper.js"]) == "yarn-helper", "a project's own versioned copy of Yarn is recognized")
 check(RunningSet.scriptTool(["zsh", "-c", "npm install"]) == nil && RunningSet.scriptTool(["node", "server.js", "npm"]) == "server"
       && RunningSet.scriptTool([]) == nil, "inline code and later arguments don't count as a running tool")
 try! "sleep 20\n".write(toFile: cleanHome + "/brew.sh", atomically: true, encoding: .utf8)

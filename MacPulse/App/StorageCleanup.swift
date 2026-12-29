@@ -77,6 +77,7 @@ struct RunningSet: Sendable {
         var name = (path as NSString).lastPathComponent
         for suffix in [".js", ".cjs", ".py", ".rb", ".sh", "-cli"] where name.hasSuffix(suffix) { name.removeLast(suffix.count) }
         if name == "npx" { return "npm" }
+        if name.hasPrefix("yarn-"), name.dropFirst(5).first?.isNumber == true { return "yarn" }
         if name.hasPrefix("pip"), name.dropFirst(3).allSatisfy({ $0.isNumber || $0 == "." }) { return "pip" }
         return name
     }
@@ -306,7 +307,7 @@ enum CleanupPlanner {
             ("Library/Caches/Yarn", "Yarn cache", .tool("Yarn", ["yarn"]), true),
             ("Library/Caches/pip", "pip cache", .tool("pip", ["pip", "pip3"]), true),
             (".gradle/caches", "Gradle caches", .gradle, true),
-            (".m2/repository", "Maven repository", .tool("Maven", ["mvn", "java"]), false),
+            (".m2/repository", "Maven repository", .tool("Maven and other Java programs", ["mvn", "java"]), false),
             ("Library/Caches/ms-playwright", "Playwright browsers", .tool("Playwright", ["playwright"]), false),
         ]
         for (relative, title, blocker, selected) in trashCaches {
