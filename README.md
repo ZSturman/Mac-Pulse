@@ -24,6 +24,10 @@ Mac Pulse is free. Requires macOS 14 Sonoma or later (Apple silicon or Intel).
 
 No account, network service, analytics or tracking.
 
+| Menu bar panel, while memory pressure is elevated | Small desktop widget |
+| --- | --- |
+| ![Menu bar panel showing CPU, memory and elevated memory pressure](docs/images/mac-pulse-menu-bar.png) | ![Small desktop widget showing CPU, memory and its sample time](docs/images/mac-pulse-widget.png) |
+
 ## Is this the right app for you?
 
 Mac Pulse is for understanding what your Mac is doing and whether you need to act. It puts CPU, memory pressure, background tasks and a storage review in one window, with plain-language explanations.
@@ -87,7 +91,7 @@ Select a row to see its app, parent process, PID, and executable path when avail
 
 **Background Tasks** scans when opened and when you click **Refresh**. It checks launch agent files in `~/Library/LaunchAgents` and `/Library/LaunchAgents` and reads services visible in the current login session. **Running** means a PID was present when scanned. **Loaded · idle** means a service was loaded and had no PID. **Plist only** means a configuration file exists and the login session did not report that label. For running jobs, CPU and resident memory update from the process sampler and describe the listed PID. Select a row to see its executable, Python target, launch triggers, and configuration path, where available.
 
-Use **Open Login Items & Extensions** to review macOS background permissions, including items outside this audit. To stop a running process, use its PID in **Activity Monitor** and choose **Quit**. Jobs configured to stay alive can restart after quitting. Use the owning app’s settings or Login Items & Extensions when you want to change future background activity. Mac Pulse is read-only. [Apple’s Activity Monitor guide](https://support.apple.com/guide/activity-monitor/quit-a-process-actmntr1002/mac)
+Use **Open Login Items & Extensions** to review macOS background permissions, including items outside this audit. To stop a running process, use its PID in **Activity Monitor** and choose **Quit**. Jobs configured to stay alive can restart after quitting. Use the owning app’s settings or Login Items & Extensions when you want to change future background activity. Mac Pulse doesn't stop or change processes. [Apple’s Activity Monitor guide](https://support.apple.com/guide/activity-monitor/quit-a-process-actmntr1002/mac)
 
 **Storage** shows available space the way Finder counts it (free plus purgeable) and, after you click **Scan Storage**, measures your home folder, apps, `/Library`, caches and logs, swap, Homebrew, macOS asset downloads, and your temporary-items folder. A scan reads file sizes and dates with `fts` (as `du` does); it does not open cloud placeholders, so nothing is downloaded from iCloud. On an Apple silicon Mac with about 6 million files it takes under a minute. Results stay in memory until you quit.
 
@@ -104,7 +108,7 @@ macOS may ask to let Mac Pulse read Desktop, Documents, Downloads, and other app
 Only a fixed list of regenerable locations in your home folder can be cleaned from Mac Pulse: Xcode DerivedData projects, build output inside projects (`build`/`DerivedData*`, `.build`, Rust `target`, Gradle `build`, `.xcresult` bundles, which are not selected by default), superseded device-support symbols, preview, playground and simulator caches, package-manager caches, app caches in folders named by bundle identifier (not selected by default), and logs. Cleanup is offered only for suggestions that are shown, so small amounts aren't pushed. Personal files, duplicates, downloads, AI models, app data, apps, and backups stay manual: Mac Pulse shows them and opens Finder, nothing more.
 
 1. **Review Cleanup…** (all safe items) or a suggestion's **Move to Trash…** opens a review with two sections: what moves to the Trash, and what is deleted permanently. Each item shows its exact path, estimated size and what happens afterwards. Permanent commands always start unticked.
-2. Items are refused (and can't be selected) when the owning tool is running (for example Xcode or `xcodebuild` for build data, Simulator for simulator caches, the app for its cache), when build data or logs changed in the last day (so active projects are protected), when a `KEEP` file is beside them or anywhere inside, when part of them can't be read, or when they are symbolic links, sit under a linked folder, are on another volume, are owned by another user, or can't be moved.
+2. Items are refused (and can't be selected) when the owning tool is running (for example Xcode or `xcodebuild` for build data, Simulator for simulator caches, the app for its cache; see [Known limitations](#known-limitations) for tools it can't detect), when build data or logs changed in the last day (so active projects are protected), when a `KEEP` file is beside them or anywhere inside, when part of them can't be read, or when they are symbolic links, sit under a linked folder, are on another volume, are owned by another user, or can't be moved.
 3. After you confirm, every item is checked again immediately before it is acted on; anything that changed since the review is skipped. Folders go to the **Trash**, so they are recoverable until you empty it — Mac Pulse never empties the Trash.
 4. **Cleanup commands** (`xcrun simctl --set testing delete all`, `--set previews delete all`, `delete unavailable`, `brew cleanup --prune=all`, `npm cache clean --force`, `uv cache clean`, `go clean -cache`) are permanent and skip the Trash. They are marked orange, start unticked, need a second confirmation that lists each location and estimate, run without a shell with fixed arguments, are found only in standard locations, and stop after 20 minutes or when you click Stop.
 
@@ -160,6 +164,7 @@ The app is unsandboxed to inspect accessible processes. The sandboxed widget sho
 
 - With its window on screen, Mac Pulse uses noticeably more CPU: 7–18% of one core in tests on a busy Mac at the default 2-second interval. With the window closed it used about 1–3%. Close the window or choose a 5-second interval in Settings to reduce it.
 - Cleanup can't tell that a file is open if it hasn't changed in the last day. It does check whether the related app or tool is running.
+- That check misses tools that run inside another program: npm, pip, Homebrew, CocoaPods, Yarn and Maven. Quit them yourself before cleaning their caches.
 - Sizes are estimates. A cleanup command can remove more or less than shown; the results report what was measured afterwards.
 
 ## Development

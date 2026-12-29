@@ -8,11 +8,13 @@
 - **Tests:** 124 core checks, 7 UI tests and the walkthrough (`scripts/capture-screenshots.sh`) pass. They cover cancelling, permission loss after review, partly failed commands, wrong estimates, and moving a disposable item to the real Trash and back.
 - **Read-only check of the real system:** 6.1 million files in 32 seconds, 187 candidates, nothing outside the home folder, no permanent command preselected. 178 were refused because Xcode was running.
 - **Readings against macOS tools:** CPU within 1 point of `top`; memory within about 0.02 GB of `vm_stat`; swap, pressure and free storage matched. A known busy process read 97–98% of one core.
+- **Launch check, December 28 (evening):** the installed copy was updated from 1.0.0 to 1.0.1 with settings, history and widget registration kept, and no security prompt (the download had no quarantine flag). A throwaway home folder with 34 files was scanned and cleaned: only the 5 reviewed items moved and every other file stayed byte-identical. The real `npm cache clean` and `uv cache clean`, pointed at throwaway caches, removed only those and reported the exact size. Links swapped in after the review, a late `KEEP` file, a locked folder, odd file names and a tool opened mid-cleanup were all handled.
 - **Overhead**, on a heavily loaded Mac, so noisy: 7–18% of one core with the window on screen, about 1–3% with it closed, 65–147 MB of memory.
 
 **Open:**
 - Reduce CPU use while the window is on screen. Most of it is SwiftUI redrawing. Measure on an idle Mac first.
 - Cleanup can't detect an open file that hasn't changed in the last day.
+- 1.0.1 doesn't notice npm, pip, Homebrew, CocoaPods, Yarn or Maven running, because they run inside `node`, `python`, `ruby`, `bash` or `java`. Fixed and tested on the local branch `fix/1.0.2-tool-detection`; not released.
 - An alert can stay in the menu bar for up to 30 seconds after pressure returns to Normal, so the panel can briefly show both.
 - Untested: Intel, macOS 14–26, and a real cleanup command from the installed app.
 - Launch post drafts are kept locally in `docs/LAUNCH.md` (not published).
