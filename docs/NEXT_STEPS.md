@@ -11,6 +11,8 @@
 - **Tests:** 160 core checks, 9 UI tests, widget sandbox probe.
 - **Real cleanup, done once:** the release build moved one 311 MB DerivedData folder (2,705 files) to the Trash. It was moved back, and every file's contents, dates and permissions matched.
 
+- **Published:** GitHub, Homebrew and the portfolio all serve 1.0.2. The public download, the Homebrew install and the tested build have the same code hash. The installed copy was updated with its settings and history kept.
+
 **Open:** release files are recognized by type only, so a shipped `.app` or `.dSYM` in a build folder isn't. No permanent command has run on real data from the installed app. Intel and macOS 14–26 are untested. Window-open CPU use is unchanged.
 
 **Rollback:** mark v1.0.1 as latest on GitHub, revert the cask and portfolio commits, and reinstall 1.0.1. Both versions read each other's history file.
