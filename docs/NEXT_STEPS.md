@@ -5,9 +5,9 @@
 **1.0.3 (build 4)** corrects two messages. The Full Disk Access message said a scan reads only sizes and dates, but confirming duplicates also reads file contents. The Storage footer now mentions permanent commands. No behavior changed since 1.0.2. SHA-256 `99c970ff…f7e2d4`, built from `8553ac3`.
 
 - **Published:** GitHub, Homebrew and the portfolio serve 1.0.3. The documented Homebrew steps were run in a separate, empty Homebrew setup: install, `brew audit` and uninstall passed, and the installed app matched the notarized build.
-- **Tests:** 160 core checks and the widget sandbox probe. UI tests were not rerun, because the installed app was in use and shares its bundle ID; they last passed on 1.0.2. The new text was checked in a rendered copy of the layout.
-- **Not done:** the first launch of the 1.0.3 download, and updating the installed copy in `~/Applications` (`brew` does not manage it).
-- **Open:** a paid app called MacPulse is sold on Setapp, and other projects use the name. Decide whether to keep the name before promoting widely.
+- **Tests:** 160 core checks, 9 UI tests and the widget sandbox probe.
+- **Installed copy:** `~/Applications` was updated from the public download with settings and history kept (`brew` does not manage it). CPU and memory matched `top` and `vm_stat`, a full read-only scan finished, and the desktop widget took a new sample.
+- **Open:** a paid app called MacPulse is sold on Setapp, and other projects use the name. The owner decided on December 29 to keep the name Mac Pulse.
 
 **Rollback:** mark v1.0.2 as latest on GitHub and revert the cask and portfolio commits.
 
