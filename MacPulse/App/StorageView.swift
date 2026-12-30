@@ -94,7 +94,7 @@ struct StorageView: View {
                 }
                 HStack(spacing: 5) {
                     Image(systemName: "lock.shield")
-                    Text("Scanning only reads sizes and dates (and file contents to confirm duplicates). Nothing is cleaned until you review and confirm it; files go to the Trash, which Mac Pulse never empties. Nothing is uploaded.")
+                    Text("Scanning reads sizes and dates, and file contents only to confirm duplicates. Nothing is cleaned until you review and confirm it. Folders go to the Trash, which Mac Pulse never empties; cleanup commands that delete permanently are marked and start unticked. Nothing is uploaded.")
                 }.font(.caption2).foregroundStyle(.secondary)
             }
             .padding(26)
@@ -226,7 +226,7 @@ struct StorageView: View {
                     Image(systemName: "lock.fill").foregroundStyle(.orange)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Some folders couldn’t be measured").font(.callout.weight(.semibold))
-                        Text("macOS protects \(important.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")) and similar folders. To include them, add Mac Pulse in Privacy & Security › Full Disk Access, then scan again. Scanning only reads sizes and dates.")
+                        Text("macOS protects \(important.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")) and similar folders. To include them, add Mac Pulse in Privacy & Security › Full Disk Access, then scan again. In these folders, a scan reads only sizes and dates. It reads file contents only to confirm duplicates of \(MetricFormat.disk(StorageScanner.duplicateMinimum)) or more in your own folders, such as Documents. Nothing is uploaded.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()

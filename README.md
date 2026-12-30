@@ -14,7 +14,7 @@ Built with SwiftUI, Swift Charts, and WidgetKit. No Python installation, account
 
 Mac Pulse is free. Requires macOS 14 Sonoma or later (Apple silicon or Intel).
 
-- **Download:** [MacPulse-1.0.2.zip](https://github.com/ZSturman/Mac-Pulse/releases/download/v1.0.2/MacPulse-1.0.2.zip) from [Releases](https://github.com/ZSturman/Mac-Pulse/releases) — signed with Developer ID and notarized by Apple. Unzip and move **Mac Pulse** to Applications.
+- **Download:** [MacPulse-1.0.3.zip](https://github.com/ZSturman/Mac-Pulse/releases/download/v1.0.3/MacPulse-1.0.3.zip) from [Releases](https://github.com/ZSturman/Mac-Pulse/releases) — signed with Developer ID and notarized by Apple. Unzip and move **Mac Pulse** to Applications.
 - **Homebrew:**
 
   ```sh
@@ -93,7 +93,7 @@ Select a row to see its app, parent process, PID, and executable path when avail
 
 Use **Open Login Items & Extensions** to review macOS background permissions, including items outside this audit. To stop a running process, use its PID in **Activity Monitor** and choose **Quit**. Jobs configured to stay alive can restart after quitting. Use the owning app’s settings or Login Items & Extensions when you want to change future background activity. Mac Pulse doesn't stop or change processes. [Apple’s Activity Monitor guide](https://support.apple.com/guide/activity-monitor/quit-a-process-actmntr1002/mac)
 
-**Storage** shows available space the way Finder counts it (free plus purgeable) and, after you click **Scan Storage**, measures your home folder, apps, `/Library`, caches and logs, swap, Homebrew, macOS asset downloads, and your temporary-items folder. A scan reads file sizes and dates with `fts` (as `du` does); it does not open cloud placeholders, so nothing is downloaded from iCloud. On an Apple silicon Mac with about 6 million files it takes under a minute. Results stay in memory until you quit.
+**Storage** shows available space the way Finder counts it (free plus purgeable) and, after you click **Scan Storage**, measures your home folder, apps, `/Library`, caches and logs, swap, Homebrew, macOS asset downloads, and your temporary-items folder. A scan reads file sizes and dates with `fts` (as `du` does); it does not open cloud placeholders, so nothing is downloaded from iCloud. To confirm duplicates, it then reads the contents of same-size files of 20 MB or more in your own folders, on this Mac only. On an Apple silicon Mac with about 6 million files it takes under a minute. Results stay in memory until you quit.
 
 - **Suggestions** groups specific cleanups by care level: *Safe to clear* (rebuilt or downloaded again automatically: Xcode DerivedData, simulator clones left by parallel tests, package-manager caches, app caches, logs, installers), *Review first* (build output inside your projects, old device symbols, unused simulators and runtimes, idle `node_modules`/virtual environments, AI models, container disks, apps not opened in 6 months, large app data), *Your files* (duplicates, large files untouched for a year, old downloads, Messages/Mail/Photos settings), and *Managed by macOS* (purgeable space, swap, temporary items, Time Machine snapshots). Expand one for steps, the items involved, **Show in Finder**, and the tool's own cleanup command where one exists (copied for you to paste into Terminal).
 - **History** shows cleanups you ran (what moved to the Trash, what a command removed, what was skipped and why) and folders that tend to grow, measured once a day without a full scan.
@@ -158,7 +158,7 @@ Live sampling uses platform APIs. The background audit runs `launchctl list` onc
 
 `MacPulse/Core` contains shared calculations and sampling, compiled into both targets. `MacPulse/Widget` independently samples aggregate statistics and provides one real timeline entry. This avoids shared files, App Groups, a running helper, and developer-account setup for local use.
 
-The app is unsandboxed to inspect accessible processes. The sandboxed widget shows aggregate readings and links to the app for task details. Neither uses network access, root privileges, Accessibility access, or stored process logs. Full Disk Access is optional and only lets a storage scan measure protected folders. Scans never delete, move, or upload anything; only a cleanup you confirm moves items to the Trash or runs a listed cleanup command. WidgetKit manages its rendered snapshots separately.
+The app is unsandboxed to inspect accessible processes. The sandboxed widget shows aggregate readings and links to the app for task details. Neither uses network access, root privileges, Accessibility access, or stored process logs. Full Disk Access is optional; Mac Pulse uses it to measure protected folders such as Mail and Messages, where it reads only sizes and dates. Scans never delete, move, or upload anything; only a cleanup you confirm moves items to the Trash or runs a listed cleanup command. WidgetKit manages its rendered snapshots separately.
 
 ## Known limitations
 
