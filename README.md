@@ -34,6 +34,8 @@ Mac Pulse is for understanding what your Mac is doing and whether you need to ac
 
 It does not show fan speeds, temperatures, network traffic, GPU use or battery health. If you want those, or a detailed always-visible menu bar readout, [Stats](https://github.com/exelban/stats) (free, open source) and [iStat Menus](https://bjango.com/mac/istatmenus/) (paid) cover them. Activity Monitor, included with macOS, also shows memory pressure and can quit processes, which Mac Pulse can't.
 
+Other apps have similar names, including MacPulse on Setapp. This project is separate and not affiliated with them.
+
 ## Features
 
 - Live CPU activity across all logical cores, user/system breakdown, and headroom.

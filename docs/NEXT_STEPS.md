@@ -1,5 +1,18 @@
 # Mac Pulse continuation
 
+## Release status — December 29, 2026 (1.0.3)
+
+**1.0.3 (build 4)** corrects two messages. The Full Disk Access message said a scan reads only sizes and dates, but confirming duplicates also reads file contents. The Storage footer now mentions permanent commands. No behavior changed since 1.0.2. SHA-256 `99c970ff…f7e2d4`, built from `8553ac3`.
+
+- **Published:** GitHub, Homebrew and the portfolio serve 1.0.3. The documented Homebrew steps were run in a separate, empty Homebrew setup: install, `brew audit` and uninstall passed, and the installed app matched the notarized build.
+- **Tests:** 160 core checks and the widget sandbox probe. UI tests were not rerun, because the installed app was in use and shares its bundle ID; they last passed on 1.0.2. The new text was checked in a rendered copy of the layout.
+- **Not done:** the first launch of the 1.0.3 download, and updating the installed copy in `~/Applications` (`brew` does not manage it).
+- **Open:** a paid app called MacPulse is sold on Setapp, and other projects use the name. Decide whether to keep the name before promoting widely.
+
+**Rollback:** mark v1.0.2 as latest on GitHub and revert the cask and portfolio commits.
+
+---
+
 ## Release status — December 29, 2026
 
 **1.0.2 (build 3)** makes cleanup more conservative and fixes a missed check. SHA-256 `01d76757…986fd1`, built from `b929314`.
