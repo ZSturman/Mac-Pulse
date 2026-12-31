@@ -18,7 +18,7 @@ Native macOS CPU/memory monitor with a SwiftUI dashboard, menu bar panel, and Wi
 - `./scripts/test.sh`: Swift core checks without UI or user-data changes.
 - `./scripts/test-ui.sh`: XCUITests of the Debug app against a disposable storage fixture (takes focus about a minute).
 - `./scripts/capture-screenshots.sh`: walkthrough and screenshots with sample storage data (about seven minutes, takes focus). Review images for private details before publishing.
-- `./scripts/verify-install.sh`: CI only; installs the public release on clean machines (`.github/workflows/install.yml`). `.github/workflows/tests.yml` runs every check on macOS 15 and 26, Apple silicon and Intel.
+- `./scripts/verify-install.sh`: CI only; installs the public release on clean machines (`.github/workflows/install.yml`). `.github/workflows/tests.yml` runs every check on macOS 15 and 26, Apple silicon and Intel, except the UI tests on Intel macOS 26.
 - Don't use Swift Charts: it aborts at launch on the Intel macOS 15 runner. Use `LineGraph`.
 - `./scripts/test-widget-sandbox.sh`: signed test app checks aggregate API access using the widget's App Sandbox entitlement; does not validate WidgetKit hosting.
 - `xcodegen generate`: regenerate after project.yml changes (XcodeGen is development-only).

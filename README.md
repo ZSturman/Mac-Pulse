@@ -230,7 +230,7 @@ Releases are signed with Developer ID, notarized and stapled by `scripts/release
 | macOS 15 | All tests, on a virtual machine | All tests, on a virtual machine |
 | macOS 14 | Not tested; the app is built to support it | Not tested; the app is built to support it |
 
-"All tests" means the core checks, the widget's sandbox check and the UI tests, run by [GitHub Actions](https://github.com/ZSturman/Mac-Pulse/actions) on every change. A second workflow installs each release from the public download and from Homebrew on clean virtual machines, answers the first-open prompt, and opens it. Version 1.0.4 passed both ways on macOS 15 (Apple silicon and Intel) and macOS 26 (Apple silicon). The Intel macOS 26 machine doesn't show the prompt reliably, so its result isn't counted. Widgets have only been seen on macOS 27, and no real Intel Mac has been tested. Reports are welcome in [Issues](https://github.com/ZSturman/Mac-Pulse/issues).
+"All tests" means the core checks, the widget's sandbox check and the UI tests, run by [GitHub Actions](https://github.com/ZSturman/Mac-Pulse/actions) on every code change. A second workflow installs each release from the public download and from Homebrew on clean virtual machines, answers the first-open prompt, and opens it. Version 1.0.4 passed both ways on macOS 15 (Apple silicon and Intel) and macOS 26 (Apple silicon). The Intel macOS 26 machine doesn't show the prompt reliably, so its result isn't counted. Widgets have only been seen on macOS 27, and no real Intel Mac has been tested. Reports are welcome in [Issues](https://github.com/ZSturman/Mac-Pulse/issues).
 
 Current evidence and remaining checks: [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md). Screenshot instructions: [docs/images/README.md](docs/images/README.md).
 

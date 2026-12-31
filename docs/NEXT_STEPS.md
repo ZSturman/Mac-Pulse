@@ -2,6 +2,8 @@
 
 ## Release status — December 30, 2026 (1.0.4)
 
+**Released and closed on December 31, 2026.** No work is pending. The closeout re-checked the public download, signature, notarization, Homebrew cask, live portfolio page and installed copy. Promotional posts are the owner's to publish. Older sections below describe earlier versions.
+
 **1.0.4 (build 5)** fixes a launch crash on an Intel macOS 15 virtual machine, reduces background work and adds cleanup safeguards. SHA-256 `14aeb64f…3d0572`, built from `8d263fc`.
 
 - **Crash:** Swift Charts aborted in Metal because the virtual machine's graphics device reports no architecture. Apple's Spotlight crashes the same way on those machines. The graphs are now plain shapes (`LineGraph`).
@@ -201,7 +203,7 @@ Expected: 113 passing core checks, `BUILD SUCCEEDED`, then a sandbox probe `PASS
 
 ## Known limitations and priorities
 
-- Validation priority: macOS 14 and Intel runtime/builds have not been checked; only this Apple silicon host is verified.
+- Validation priority: macOS 14 and a real Intel Mac have not been checked. macOS 15 and 26 are checked on virtual machines (see the 1.0.4 status above).
 - WidgetKit snapshots are scheduled by macOS. Requested 15-minute refresh is not guaranteed.
 - Protected processes can be inaccessible; names can be truncated; resident memory differs from physical footprint and can include shared pages. Storage free excludes Finder's potentially purgeable space.
 - Optional, low priority: measure energy impact before optimizing; consider slower process enumeration with all panels hidden while keeping system readings timely. No evidence yet requires this optimization.
