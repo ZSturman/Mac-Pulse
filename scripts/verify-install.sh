@@ -4,14 +4,16 @@
 #
 #   scripts/verify-install.sh download    # latest GitHub release, marked as downloaded, opened through Gatekeeper
 #   scripts/verify-install.sh homebrew    # the documented Homebrew commands
+#   scripts/verify-install.sh built       # no install: opens the app scripts/build.sh just built
 set -euo pipefail
-MODE="${1:?download or homebrew}"
+MODE="${1:?download, homebrew or built}"
 APP="/Applications/Mac Pulse.app"
+[[ "$MODE" == built ]] && APP="$PWD/build/DerivedData-mac/Build/Products/Debug/Mac Pulse.app"
 OUT="$PWD/install-check"
 REPO="ZSturman/Mac-Pulse"
 mkdir -p "$OUT"
 [[ -n "${CI:-}" ]] || { echo "For clean test machines only (set CI=1 to override)." >&2; exit 1; }
-[[ ! -e "$APP" ]] || { echo "Mac Pulse is already installed here." >&2; exit 1; }
+[[ "$MODE" == built || ! -e "$APP" ]] || { echo "Mac Pulse is already installed here." >&2; exit 1; }
 sw_vers; uname -m
 
 signature() {
@@ -25,15 +27,21 @@ check_running() {
   sleep 20
   local pid; pid="$(running)" || { screencapture -x "$OUT/$MODE-not-running.png"; echo "Mac Pulse is not running" >&2; exit 1; }
   screencapture -x "$OUT/$MODE-running.png"
-  ps -o %cpu,rss,etime -p "$pid"
+  local before after
+  before="$(ps -o time= -p "$pid")"; sleep 30; after="$(ps -o time= -p "$pid")"
+  echo "CPU time over 30 seconds: $before -> $after"; ps -o %cpu,rss,etime -p "$pid"
+  sample "$pid" 3 -file "$OUT/$MODE-sample.txt" >/dev/null 2>&1 || true
   osascript -e 'tell application "System Events" to get name of windows of process "Mac Pulse"'
-  pluginkit -m -v -i com.local.MacPulse.Widget | grep MacPulse
+  pluginkit -m -v -i com.local.MacPulse.Widget | grep MacPulse || [[ "$MODE" == built ]]
   osascript -e 'tell application "Mac Pulse" to quit'
   for _ in $(seq 1 10); do running >/dev/null || return 0; sleep 1; done
   echo "Mac Pulse did not quit" >&2; exit 1
 }
 
-if [[ "$MODE" == download ]]; then
+if [[ "$MODE" == built ]]; then
+  open "$APP"
+  check_running
+elif [[ "$MODE" == download ]]; then
   # Public links only, without signing in.
   URL="$(curl -fsSL "https://raw.githubusercontent.com/$REPO/main/README.md" | grep -oE "https://github.com/$REPO/releases/download/[^)]*\.zip" | head -1)"
   LATEST="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest")"
