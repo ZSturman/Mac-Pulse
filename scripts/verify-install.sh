@@ -22,10 +22,23 @@ signature() {
   spctl --assess --type execute --verbose "$APP"
 }
 running() { pgrep -f "$APP/Contents/MacOS/Mac Pulse"; }
+not_running() {
+  echo "Mac Pulse is not running" >&2
+  screencapture -x "$OUT/$MODE-not-running.png"
+  sleep 15
+  cp ~/Library/Logs/DiagnosticReports/Mac*Pulse* "$OUT/" 2>/dev/null || echo "No crash report"
+  log show --last 3m --style compact --predicate 'eventMessage CONTAINS "MacPulse" OR process == "Mac Pulse"' > "$OUT/$MODE-log.txt" 2>/dev/null || true
+  # Started directly, a failure says why.
+  "$APP/Contents/MacOS/Mac Pulse" > "$OUT/$MODE-direct.txt" 2>&1 & local direct=$!
+  sleep 15
+  if kill -0 "$direct" 2>/dev/null; then echo "Started directly, it runs"; kill "$direct"; else
+    local status=0; wait "$direct" || status=$?; echo "Started directly, it exited with $status"; fi
+  tail -20 "$OUT/$MODE-direct.txt"
+}
 check_running() {
   for _ in $(seq 1 30); do running >/dev/null && break; sleep 1; done
   sleep 20
-  local pid; pid="$(running)" || { screencapture -x "$OUT/$MODE-not-running.png"; echo "Mac Pulse is not running" >&2; exit 1; }
+  local pid; pid="$(running)" || { not_running; exit 1; }
   screencapture -x "$OUT/$MODE-running.png"
   local before after
   before="$(ps -o time= -p "$pid")"; sleep 30; after="$(ps -o time= -p "$pid")"

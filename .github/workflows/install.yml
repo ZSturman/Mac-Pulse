@@ -4,6 +4,8 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+  push:
+    paths: [scripts/verify-install.sh, .github/workflows/install.yml]
 permissions:
   contents: read
 jobs:
