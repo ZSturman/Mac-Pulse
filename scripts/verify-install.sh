@@ -40,10 +40,11 @@ first_open() {
   open "$APP" &
   sleep 12
   screencapture -x "$OUT/$MODE-first-open-prompt.png"
-  if running >/dev/null; then echo "Opened without a prompt"; else
-    echo "Waiting at the first-open prompt, as expected"
-    osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to get value of static texts of window 1' || true
-    osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1' || true
+  # The app's process already exists, suspended, while macOS asks; so look for the prompt itself.
+  if osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to get value of static texts of window 1'; then
+    osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1'
+  else
+    echo "Opened without a prompt"
   fi
 }
 check_running() {
