@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 [[ -n "${CI:-}" ]] || { echo "For clean test machines only (set CI=1 to override)." >&2; exit 1; }
 [[ "$MODE" == built || ! -e "$APP" ]] || { echo "Mac Pulse is already installed here." >&2; exit 1; }
 # Nothing was installed before, so on a failure this removes only what the check itself installed.
-[[ "$MODE" == built ]] || trap 'pkill -f "Mac Pulse.app/Contents/MacOS/Mac Pulse"; rm -rf "$APP"' EXIT
+[[ "$MODE" == built ]] || trap 'pkill -f "Mac Pulse.app/Contents/MacOS/Mac Pulse" || true; rm -rf "$APP"' EXIT
 sw_vers; uname -m
 
 signature() {
