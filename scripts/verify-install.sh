@@ -21,7 +21,8 @@ signature() {
   xcrun stapler validate "$APP"
   spctl --assess --type execute --verbose "$APP"
 }
-running() { pgrep -f "$APP/Contents/MacOS/Mac Pulse"; }
+# macOS opens a quarantined app from a temporary read-only path, so match any location.
+running() { pgrep -f "Mac Pulse.app/Contents/MacOS/Mac Pulse"; }
 not_running() {
   echo "Mac Pulse is not running" >&2
   screencapture -x "$OUT/$MODE-not-running.png"
@@ -34,6 +35,16 @@ not_running() {
   if kill -0 "$direct" 2>/dev/null; then echo "Started directly, it runs"; kill "$direct"; else
     local status=0; wait "$direct" || status=$?; echo "Started directly, it exited with $status"; fi
   tail -20 "$OUT/$MODE-direct.txt"
+}
+first_open() {
+  open "$APP" &
+  sleep 12
+  screencapture -x "$OUT/$MODE-first-open-prompt.png"
+  if running >/dev/null; then echo "Opened without a prompt"; else
+    echo "Waiting at the first-open prompt, as expected"
+    osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to get value of static texts of window 1' || true
+    osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1' || true
+  fi
 }
 check_running() {
   for _ in $(seq 1 30); do running >/dev/null && break; sleep 1; done
@@ -66,23 +77,15 @@ elif [[ "$MODE" == download ]]; then
   signature
   # What a browser adds, so macOS checks the app and asks before the first launch.
   xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$APP"
-  open "$APP" & OPENING=$!
-  sleep 12
-  screencapture -x "$OUT/first-open-prompt.png"
-  if running >/dev/null; then echo "Opened without a prompt"; else
-    echo "Waiting at the first-open prompt, as expected"
-    osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to get value of static texts of window 1' || true
-    osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1' || true
-  fi
+  first_open
   check_running
-  wait "$OPENING" || true
   rm -rf "$APP"
 else
   brew trust --tap zsturman/tap 2>/dev/null || echo "This Homebrew doesn't need the trust step"
   brew install --cask zsturman/tap/mac-pulse
   signature
-  xattr -d -r com.apple.quarantine "$APP" 2>/dev/null || true
-  open "$APP"
+  xattr -p com.apple.quarantine "$APP" || echo "Homebrew didn't mark it as downloaded"
+  first_open
   check_running
   brew uninstall --cask mac-pulse
   [[ ! -e "$APP" ]]

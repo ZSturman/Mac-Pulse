@@ -1,5 +1,4 @@
 import AppKit
-import Charts
 import SwiftUI
 
 /// Review → confirm → progress → results for one cleanup.
@@ -294,12 +293,7 @@ struct StorageHistorySection: View {
                         Text("Mac Pulse records available space once an hour while it's open. A trend appears after a couple of hours.")
                             .font(.callout).foregroundStyle(.secondary)
                     } else {
-                        Chart(history.disk.suffix(24 * 30)) { sample in
-                            LineMark(x: .value("Date", sample.date), y: .value("Available (GB)", Double(sample.usable) / 1e9))
-                                .foregroundStyle(.mint)
-                        }
-                        .chartYAxisLabel("GB available")
-                        .frame(height: 150)
+                        DiskTrendGraph(samples: Array(history.disk.suffix(24 * 30)))
                     }
                 }
             }
