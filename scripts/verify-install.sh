@@ -14,6 +14,8 @@ REPO="ZSturman/Mac-Pulse"
 mkdir -p "$OUT"
 [[ -n "${CI:-}" ]] || { echo "For clean test machines only (set CI=1 to override)." >&2; exit 1; }
 [[ "$MODE" == built || ! -e "$APP" ]] || { echo "Mac Pulse is already installed here." >&2; exit 1; }
+# Nothing was installed before, so on a failure this removes only what the check itself installed.
+[[ "$MODE" == built ]] || trap 'pkill -f "Mac Pulse.app/Contents/MacOS/Mac Pulse"; rm -rf "$APP"' EXIT
 sw_vers; uname -m
 
 signature() {
@@ -38,14 +40,17 @@ not_running() {
 }
 first_open() {
   open "$APP" &
-  sleep 12
-  screencapture -x "$OUT/$MODE-first-open-prompt.png"
   # The app's process already exists, suspended, while macOS asks; so look for the prompt itself.
-  if osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to get value of static texts of window 1'; then
-    osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1'
-  else
-    echo "Opened without a prompt"
-  fi
+  local prompt=""
+  for _ in $(seq 1 30); do
+    prompt="$(osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to get value of static texts of window 1' 2>/dev/null || true)"
+    [[ "$prompt" == *"Mac Pulse"*"none was detected"* ]] && break
+    sleep 3
+  done
+  screencapture -x "$OUT/$MODE-first-open-prompt.png"
+  echo "First-open prompt: ${prompt:-none}"
+  [[ "$prompt" == *"none was detected"* ]] || { echo "Expected macOS to ask before the first launch" >&2; exit 1; }
+  osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1'
 }
 check_running() {
   for _ in $(seq 1 30); do running >/dev/null && break; sleep 1; done
