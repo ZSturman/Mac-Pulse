@@ -48,8 +48,8 @@ struct MetricLegend: View {
     }
 }
 
-/// A line graph drawn with plain shapes. Swift Charts aborts at launch on an Intel Mac whose graphics device
-/// reports no architecture (seen on a macOS 15 virtual machine), and two lines don't need it.
+/// A line graph drawn with plain shapes. Swift Charts aborts at launch on an Intel virtual machine
+/// whose graphics device reports no architecture (seen on macOS 15), and two lines don't need it.
 struct LineGraph: View {
     /// Positions from 0 to 1 in time order, measured from the bottom left.
     let points: [CGPoint]

@@ -8,19 +8,21 @@ A native macOS app that helps you understand what your CPU, memory, and storage 
 | --- | --- |
 | ![Storage page with cleanup suggestions grouped by how safe they are](docs/images/mac-pulse-storage.png) | ![Cleanup review separating items that move to the Trash from permanent deletion](docs/images/mac-pulse-cleanup-review.png) |
 
-Built with SwiftUI, Swift Charts, and WidgetKit. No Python installation, accounts, third-party runtime dependencies, or network service required.
+Built with SwiftUI and WidgetKit. No Python installation, accounts, third-party runtime dependencies, or network service required.
 
 ## Install
 
-Mac Pulse is free. Requires macOS 14 Sonoma or later (Apple silicon or Intel).
+Mac Pulse is free. Requires macOS 14 Sonoma or later (Apple silicon or Intel). [What has been tested](#validation).
 
-- **Download:** [MacPulse-1.0.3.zip](https://github.com/ZSturman/Mac-Pulse/releases/download/v1.0.3/MacPulse-1.0.3.zip) from [Releases](https://github.com/ZSturman/Mac-Pulse/releases) — signed with Developer ID and notarized by Apple. Unzip and move **Mac Pulse** to Applications.
+- **Download:** [MacPulse-1.0.4.zip](https://github.com/ZSturman/Mac-Pulse/releases/download/v1.0.4/MacPulse-1.0.4.zip) from [Releases](https://github.com/ZSturman/Mac-Pulse/releases) — signed with Developer ID and notarized by Apple. Unzip and move **Mac Pulse** to Applications.
 - **Homebrew:**
 
   ```sh
   brew trust --tap zsturman/tap        # once; Homebrew 7+ asks you to trust third-party taps
   brew install --cask zsturman/tap/mac-pulse
   ```
+
+The first time you open it, macOS says it was downloaded from the Internet and that Apple found no malicious software. Click **Open**.
 
 No account, network service, analytics or tracking.
 
@@ -55,7 +57,7 @@ The summary prioritizes memory pressure over RAM percentage: macOS using most of
 
 ## Build from source
 
-Requires **macOS 14 Sonoma or later** and **full Xcode 15 or later**. Open Xcode once to complete setup. Compiled on macOS 27.2.1 with Xcode 27.2 on Apple silicon; older supported versions and Intel still need device validation.
+Requires **macOS 14 Sonoma or later** and **full Xcode 15 or later**. Open Xcode once to complete setup. Compiled on macOS 27.2.1 with Xcode 27.2 on Apple silicon; see [Validation](#validation) for other versions.
 
 From this folder:
 
@@ -81,7 +83,7 @@ open "$HOME/Applications/Mac Pulse.app"
 
 **Widgets are snapshots.** Each independently measures this Mac when WidgetKit requests an update, including when the app is quit. It requests its next update after 15 minutes; macOS may defer it. The sample time is visible. The app's interval does not affect widgets. See Apple's [widget refresh guidance](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date).
 
-The extension is compiled, embedded, signed, and registered. Its sampling APIs also passed a separate signed App Sandbox probe. The desktop widget has been seen rendering live readings; every size and appearance has not been checked.
+The extension is compiled, embedded, signed, and registered. Its sampling APIs also passed a separate signed App Sandbox probe. All three sizes have been seen rendering live readings on macOS 27, matching `top` and `vm_stat`.
 
 ## Usage
 
@@ -110,7 +112,7 @@ macOS may ask to let Mac Pulse read Desktop, Documents, Downloads, and other app
 Only a fixed list of regenerable locations in your home folder can be cleaned from Mac Pulse: Xcode DerivedData projects, build output inside projects (`build`/`DerivedData*`, `.build`, Rust `target`, Gradle `build`, `.xcresult` bundles), superseded device-support symbols, preview, playground and simulator caches, package-manager caches, app caches in folders named by bundle identifier, and logs. Cleanup is offered only for suggestions that are shown, so small amounts aren't pushed. Personal files, duplicates, downloads, AI models, app data, apps, and backups stay manual: Mac Pulse shows them and opens Finder, nothing more.
 
 1. **Review Cleanup…** (everything offered) or a suggestion's **Move to Trash…** opens a review with two sections: what moves to the Trash, and what is deleted permanently. Each item shows its exact path, estimated size and what happens afterwards. Only folders that tools alone write to start ticked: Xcode's own DerivedData, simulator caches and most package-manager caches. Build folders inside your projects, device symbols, app caches and logs start unticked, and so does anything holding release files (app packages such as `.apk`, `.aab` and `.ipa`, Xcode archives, installers, signing keys, and compressed files in build folders), even when you review it alone. Permanent commands always start unticked.
-2. Items are refused (and can't be selected) when the owning tool is running (for example Xcode or `xcodebuild` for build data, Simulator for simulator caches, the app for its cache, npm or Homebrew for theirs), when build data or logs changed in the last day (so active projects are protected), when a `KEEP` file is beside them or anywhere inside, when part of them can't be read, or when they are symbolic links, sit under a linked folder, are on another volume, are owned by another user, or can't be moved.
+2. Items are refused (and can't be selected) when the owning tool is running (for example Xcode or `xcodebuild` for build data, Simulator for simulator caches, the app for its cache, npm or Homebrew for theirs), when build data or logs changed in the last day (so active projects are protected), when a `KEEP` file is beside them or anywhere inside, when part of them can't be read, or when they are symbolic links, sit under a linked folder, are on another volume, are owned by another user, are locked in Finder, or can't be moved. Folders directly in your home folder, such as Documents, and anything in `Library` outside caches, logs and developer data are always refused.
 3. After you confirm, every item is checked again immediately before it is acted on; anything that changed since the review is skipped. Folders go to the **Trash**, so they are recoverable until you empty it — Mac Pulse never empties the Trash.
 4. **Cleanup commands** (`xcrun simctl --set testing delete all`, `--set previews delete all`, `delete unavailable`, `brew cleanup --prune=all`, `npm cache clean --force`, `uv cache clean`, `go clean -cache`) are permanent and skip the Trash. They are marked orange, start unticked, need a second confirmation that lists each location and estimate, run without a shell with fixed arguments, are found only in standard locations, and stop after 20 minutes or when you click Stop.
 
@@ -127,7 +129,7 @@ Space moved to the Trash is freed only when the Trash is emptied. APFS clones an
 | Heat | macOS thermal state is Serious or Critical | It stays below Serious for 30 seconds |
 | Storage | Less than 10 GB available, counting purgeable space as Finder does (5, 20, or 50 GB in Settings); critical below a fifth of that | Available space is 1.5× the threshold |
 
-Each new alert posts one notification. A kind does not notify again for 30 minutes unless it becomes critical. Click the notification to open the dashboard (Processes for CPU, memory, and heat; Storage for low storage). By default the menu bar item appears only while an alert is active. It shows the most important alert (for example `CPU 93%`), and its panel explains each alert, lists the top three processes, and links to the dashboard. While a CPU, memory, or heat alert is active, Mac Pulse samples processes even with the window closed so it can show what is responsible. macOS exposes a thermal *category*, not temperatures or per-app energy, so "heat" means macOS-reported thermal pressure. macOS asks for notification permission on first launch.
+Each new alert posts one notification. A kind does not notify again for 30 minutes unless it becomes critical. Click the notification to open the dashboard (Processes for CPU, memory, and heat; Storage for low storage). By default the menu bar item appears only while an alert is active. It shows the most important alert (for example `CPU 93%`), and its panel explains each alert, lists the top three processes, and links to the dashboard. While a CPU, memory, or heat alert is active, Mac Pulse samples processes about every 10 seconds even with the window closed, so it can show what is responsible. macOS exposes a thermal *category*, not temperatures or per-app energy, so "heat" means macOS-reported thermal pressure. macOS asks for notification permission on first launch.
 
 Close the window to keep monitoring. Open it again from the Dock, from an alert, or from the menu bar (if set to Always). While the dashboard window is closed, minimized, or covered, Mac Pulse skips process enumeration and stops redrawing, which reduces its own CPU use; graph history keeps recording. Quit with **Command-Q** to stop app sampling. Turn on **Settings → Open at login** to monitor all the time; macOS may ask you to approve it under General → Login Items.
 
@@ -164,7 +166,7 @@ The app is unsandboxed to inspect accessible processes. The sandboxed widget sho
 
 ## Known limitations
 
-- With its window on screen, Mac Pulse uses noticeably more CPU: 7–18% of one core in tests on a busy Mac at the default 2-second interval. With the window closed it used about 1–3%. Close the window or choose a 5-second interval in Settings to reduce it.
+- With its window on Overview or Processes, Mac Pulse used about 6–11% of one core in tests on a busy Apple silicon Mac at the default 2-second interval, and about 60–70 MB of memory. With the window hidden it used under 1.5%. Close the window or choose a 5-second interval in Settings to reduce it. A storage scan uses several cores for a minute or so.
 - Cleanup can't tell that a file is open if it hasn't changed in the last day. It does check whether the related app or tool is running.
 - Release files are recognized by file type. A signed app or debug symbols (`.app`, `.dSYM`) in a build folder look the same as any other build output, so check folders you shipped from.
 - Sizes are estimates. A cleanup command can remove more or less than shown; the results report what was measured afterwards.
@@ -183,14 +185,14 @@ The generated project is included. Open `MacPulse.xcodeproj` and select the **Ma
 # Check aggregate APIs with the widget's App Sandbox entitlement.
 ./scripts/test-widget-sandbox.sh
 
-# UI tests of the Debug app (takes mouse and keyboard focus for about a minute).
+# UI tests of the Debug app (takes mouse and keyboard focus for about four minutes).
 ./scripts/test-ui.sh
 
 # Walk through the app and capture screenshots (about seven minutes; takes focus).
 ./scripts/capture-screenshots.sh
 ```
 
-Expected output includes `BUILD SUCCEEDED`, `PASS: 160 core checks`, a sandbox probe `PASS`, and `Executed 10 tests, with 1 test skipped and 0 failures`. Cleanup checks in both suites run only on disposable folders in the temporary directory with a fake Trash inside them. UI tests pass `-MacPulseStorageFixture <folder>` (Debug builds only; the Release binary contains none of this): the app then scans and cleans only that folder, uses a simulated process list (`-MacPulseFixtureRunning name,…`), runs no commands, and keeps settings in a separate `com.local.MacPulse.uitest` preferences suite cleared at each launch. The CPU check performs about 0.2 seconds of bounded work in the test process and compares with `getrusage`. The sandbox probe uses a temporary signed test app under `build/`. Neither controls other processes or replaces UI/widget-host validation.
+Expected output includes `BUILD SUCCEEDED`, `PASS: 180 core checks`, a sandbox probe `PASS`, and `Executed 12 tests, with 1 test skipped and 0 failures`. Cleanup checks in both suites run only on disposable folders in the temporary directory with a fake Trash inside them. UI tests pass `-MacPulseStorageFixture <folder>` (Debug builds only; the Release binary contains none of this): the app then scans and cleans only that folder, uses a simulated process list (`-MacPulseFixtureRunning name,…`), runs no commands, and keeps settings in a separate `com.local.MacPulse.uitest` preferences suite cleared at each launch. The CPU check performs about 0.2 seconds of bounded work in the test process and compares with `getrusage`. The sandbox probe uses a temporary signed test app under `build/`. Neither controls other processes or replaces UI/widget-host validation.
 
 Builds reuse `build/DerivedData-mac`. App output: `build/DerivedData-mac/Build/Products/Debug/Mac Pulse.app` (`CONFIGURATION=Release ./scripts/build.sh` builds the optimized copy that `run.sh` installs). Test output: `build/CoreChecks`. Both are ignored by Git.
 
@@ -221,7 +223,14 @@ Releases are signed with Developer ID, notarized and stapled by `scripts/release
 
 ## Validation
 
-The dashboard, process search, pause/resume, Settings and the desktop widget were checked in the running app on macOS 27 with Apple silicon. The download is universal and supports macOS 14 or later, but Intel Macs and older macOS versions have not been tested on real hardware. Reports are welcome in [Issues](https://github.com/ZSturman/Mac-Pulse/issues).
+| | Apple silicon | Intel |
+| --- | --- | --- |
+| macOS 27 | Used daily on a real Mac; all tests | Not tested |
+| macOS 26 | All tests, on a virtual machine | Opens, shows live readings and quits, on a virtual machine; UI tests can't run there |
+| macOS 15 | All tests, on a virtual machine | All tests, on a virtual machine |
+| macOS 14 | Not tested; the app is built to support it | Not tested; the app is built to support it |
+
+"All tests" means the core checks, the widget's sandbox check and the UI tests, run by [GitHub Actions](https://github.com/ZSturman/Mac-Pulse/actions) on every change. A second workflow installs each release from the public download and from Homebrew on the same four virtual machines and opens it. Widgets have only been seen on macOS 27, and no real Intel Mac has been tested. Reports are welcome in [Issues](https://github.com/ZSturman/Mac-Pulse/issues).
 
 Current evidence and remaining checks: [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md). Screenshot instructions: [docs/images/README.md](docs/images/README.md).
 

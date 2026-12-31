@@ -36,7 +36,10 @@ jobs:
         with:
           name: smoke-${{ matrix.os }}
           path: install-check
+      # On the Intel macOS 26 machine, macOS's own icon service hangs and Spotlight crashes (its virtual graphics
+      # device reports no architecture), so XCTest can't read any app's menus. The step above still opens the app.
       - name: UI tests
+        if: matrix.os != 'macos-26-intel'
         run: |
           ./scripts/test-ui.sh > ui.log 2>&1 && status=0 || status=$?
           grep -E "Test Case.*(passed|failed|skipped)|error:|Executed" ui.log | sort -u
