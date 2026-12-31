@@ -13,6 +13,8 @@ jobs:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    # macOS's icon service hangs on this machine (see tests.yml), and the first-open prompt often never appears.
+    continue-on-error: ${{ matrix.os == 'macos-26-intel' }}
     strategy:
       fail-fast: false
       matrix:

@@ -166,7 +166,7 @@ The app is unsandboxed to inspect accessible processes. The sandboxed widget sho
 
 ## Known limitations
 
-- With its window on Overview or Processes, Mac Pulse used about 6–11% of one core in tests on a busy Apple silicon Mac at the default 2-second interval, and about 60–70 MB of memory. With the window hidden it used under 1.5%. Close the window or choose a 5-second interval in Settings to reduce it. A storage scan uses several cores for a minute or so.
+- With its window on Overview or Processes, Mac Pulse used about 6–11% of one core in tests on a busy Apple silicon Mac at the default 2-second interval, and about 60–70 MB of memory. With the window hidden it used under 2%. Close the window or choose a 5-second interval in Settings to reduce it. A storage scan uses several cores for a minute or so.
 - Cleanup can't tell that a file is open if it hasn't changed in the last day. It does check whether the related app or tool is running.
 - Release files are recognized by file type. A signed app or debug symbols (`.app`, `.dSYM`) in a build folder look the same as any other build output, so check folders you shipped from.
 - Sizes are estimates. A cleanup command can remove more or less than shown; the results report what was measured afterwards.
@@ -230,7 +230,7 @@ Releases are signed with Developer ID, notarized and stapled by `scripts/release
 | macOS 15 | All tests, on a virtual machine | All tests, on a virtual machine |
 | macOS 14 | Not tested; the app is built to support it | Not tested; the app is built to support it |
 
-"All tests" means the core checks, the widget's sandbox check and the UI tests, run by [GitHub Actions](https://github.com/ZSturman/Mac-Pulse/actions) on every change. A second workflow installs each release from the public download and from Homebrew on the same four virtual machines and opens it. Widgets have only been seen on macOS 27, and no real Intel Mac has been tested. Reports are welcome in [Issues](https://github.com/ZSturman/Mac-Pulse/issues).
+"All tests" means the core checks, the widget's sandbox check and the UI tests, run by [GitHub Actions](https://github.com/ZSturman/Mac-Pulse/actions) on every change. A second workflow installs each release from the public download and from Homebrew on clean virtual machines, answers the first-open prompt, and opens it. Version 1.0.4 passed both ways on macOS 15 (Apple silicon and Intel) and macOS 26 (Apple silicon). The Intel macOS 26 machine doesn't show the prompt reliably, so its result isn't counted. Widgets have only been seen on macOS 27, and no real Intel Mac has been tested. Reports are welcome in [Issues](https://github.com/ZSturman/Mac-Pulse/issues).
 
 Current evidence and remaining checks: [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md). Screenshot instructions: [docs/images/README.md](docs/images/README.md).
 

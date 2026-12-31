@@ -1,5 +1,21 @@
 # Mac Pulse continuation
 
+## Release status — December 30, 2026 (1.0.4)
+
+**1.0.4 (build 5)** fixes a launch crash on an Intel macOS 15 virtual machine, reduces background work and adds cleanup safeguards. SHA-256 `14aeb64f…3d0572`, built from `8d263fc`.
+
+- **Crash:** Swift Charts aborted in Metal because the virtual machine's graphics device reports no architecture. Apple's Spotlight crashes the same way on those machines. The graphs are now plain shapes (`LineGraph`).
+- **Tests:** 180 core checks, the widget sandbox probe and 11 UI tests pass on macOS 27 (Apple silicon), 26 (Apple silicon) and 15 (Apple silicon and Intel). On Intel macOS 26, everything except the UI tests runs; XCTest hangs there on macOS's icon service.
+- **Clean installs:** the public download and Homebrew both passed on macOS 15 (both processors) and macOS 26 (Apple silicon), including the first-open prompt. On Intel macOS 26 the prompt often never appears, so that job may fail without failing the workflow.
+- **Performance:** against 1.0.3 on one busy Mac, CPU use with Overview or Processes open is about the same. Window hidden, 0.3–1.6% of a core instead of 3.8–12%; Storage page, 0.6–1.6% instead of 3.5–12%; memory about 60 MB instead of 115–170 MB on Overview; scan peak about 430 MB instead of 1,080 MB. Idle use without an alert was not measured, because memory pressure stayed elevated.
+- **Widgets:** medium and large seen in WidgetKit Simulator with the installed 1.0.4, next refresh 15 minutes later, no CPU between refreshes. After the app was replaced and its widget unregistered by hand, the widget stayed idle until the app was reopened and the widget registered again.
+- **Installed copy:** `~/Applications` was updated from the public download with settings and history kept.
+- **Not tested:** macOS 14 (GitHub no longer offers it), a real Intel Mac, and widgets on anything but macOS 27.
+
+**Rollback:** mark v1.0.3 as latest on GitHub and revert the cask and portfolio commits.
+
+---
+
 ## Release status — December 29, 2026 (1.0.3)
 
 **1.0.3 (build 4)** corrects two messages. The Full Disk Access message said a scan reads only sizes and dates, but confirming duplicates also reads file contents. The Storage footer now mentions permanent commands. No behavior changed since 1.0.2. SHA-256 `99c970ff…f7e2d4`, built from `8553ac3`.
