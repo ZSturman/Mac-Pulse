@@ -425,6 +425,7 @@ struct StorageHistorySection: View {
                         }
                         .font(.callout.monospacedDigit())
                     }
+                    .accessibilityIdentifier("cleanupRun")
                 }
             }
         }

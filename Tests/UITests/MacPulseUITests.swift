@@ -140,10 +140,8 @@ final class MacPulseUITests: XCTestCase {
         historyTab.click()
         XCTAssertEqual(historyTab.value as? Int, 1, "the History tab is selected")
         XCTAssertTrue(app.staticTexts["Cleanup history"].waitForExistence(timeout: 5))
-        // macOS 15 folds the row's text into its disclosure control's label.
-        let recorded = NSPredicate(format: "value CONTAINS 'to Trash' OR label CONTAINS 'to Trash'")
-        XCTAssertTrue(app.staticTexts.matching(recorded).firstMatch.waitForExistence(timeout: 5)
-                      || app.disclosureTriangles.matching(recorded).firstMatch.exists, "the cleanup is recorded in history")
+        XCTAssertTrue(app.descendants(matching: .any)["cleanupRun"].firstMatch.waitForExistence(timeout: 5),
+                      "the cleanup is recorded in history")
     }
 
     /// Fixture runs never execute commands (the tool isn't resolved), so confirming is safe here.
