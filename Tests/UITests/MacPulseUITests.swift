@@ -63,13 +63,16 @@ final class MacPulseUITests: XCTestCase {
 
     /// The first process row's CPU reading, once there is one.
     private func waitForProcessReadings(_ app: XCUIApplication, _ message: String, timeout: TimeInterval = 8) {
-        let reading = app.descendants(matching: .any).matching(NSPredicate(format: "(value MATCHES %@) OR (label MATCHES %@)",
-                                                                          ".*\\d+\\.\\d%.*", ".*\\d+\\.\\d%.*")).firstMatch
-        XCTAssertTrue(reading.waitForExistence(timeout: timeout), message)
+        let row = app.buttons["processRow"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: timeout), message)
+        // A dash stands in for CPU until a second reading arrives.
+        let hasCPU = NSPredicate { _, _ in row.label.range(of: "[0-9]+[.,][0-9]%", options: .regularExpression) != nil }
+        expectation(for: hasCPU, evaluatedWith: nil)
+        waitForExpectations(timeout: timeout)
     }
 
     func testReadingsContinueAfterChangingPagesAndReopeningTheWindow() {
-        let app = launch()
+        let app = launch(["-menuBarMode", "always"])
         app.staticTexts["Processes"].firstMatch.click()
         waitForProcessReadings(app, "processes have CPU readings")
         openStorage(app)
@@ -78,7 +81,10 @@ final class MacPulseUITests: XCTestCase {
         app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(app.windows.firstMatch.waitForNonExistence(timeout: 5), "the window closes")
         sleep(3)
-        app.open(URL(string: "macpulse://processes")!)
+        app.statusItems.firstMatch.click()
+        let open = app.buttons["Open Dashboard"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.click()
         waitForProcessReadings(app, "readings resume when the window opens again")
     }
 
@@ -134,8 +140,8 @@ final class MacPulseUITests: XCTestCase {
         historyTab.click()
         XCTAssertEqual(historyTab.value as? Int, 1, "the History tab is selected")
         XCTAssertTrue(app.staticTexts["Cleanup history"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "value CONTAINS 'to Trash'")).firstMatch.exists,
-                      "the cleanup is recorded in history")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "value CONTAINS 'to Trash' OR label CONTAINS 'to Trash'")).firstMatch
+            .waitForExistence(timeout: 5), "the cleanup is recorded in history")
     }
 
     /// Fixture runs never execute commands (the tool isn't resolved), so confirming is safe here.

@@ -146,6 +146,7 @@ struct ProcessRow: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .help("Show details for \(process.displayName)")
+        .accessibilityIdentifier("processRow")
         .task(id: rise) {
             let remaining = rise.map { ProcessRankRise.duration - (ProcessInfo.processInfo.systemUptime - $0.time) } ?? 0
             guard remaining > 0 else {

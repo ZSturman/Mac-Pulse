@@ -144,7 +144,8 @@ struct PulseWidgetView: View {
     private func metricGauge(_ title: String, value: Double?, color: Color) -> some View {
         VStack(spacing: 5) {
             if let value {
-                Gauge(value: value, in: 0...100) { Text(title) } currentValueLabel: {
+                // The name goes below: this style also draws a label inside the ring, where "Memory" doesn't fit.
+                Gauge(value: value, in: 0...100) { EmptyView() } currentValueLabel: {
                     Text(MetricFormat.percent(value)).font(.system(size: 14, weight: .semibold, design: .rounded))
                 }.gaugeStyle(.accessoryCircular).tint(color)
             } else {
