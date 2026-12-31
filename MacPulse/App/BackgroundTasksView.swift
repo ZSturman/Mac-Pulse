@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 struct BackgroundTasksView: View {
-    @ObservedObject var monitor: MonitorStore
+    let monitor: MonitorStore
     @State private var audit: BackgroundAudit?
     @State private var isScanning = true
     @State private var refresh = 0

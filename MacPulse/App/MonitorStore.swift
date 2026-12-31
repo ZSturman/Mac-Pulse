@@ -1,33 +1,45 @@
 import AppKit
-import Combine
 import Foundation
+import Observation
 
+/// Views redraw only for the properties they read, so each property is written only when something on screen needs it.
+/// In particular, the menu bar item is drawn again for every display on each change, even to the same text.
 @MainActor
-final class MonitorStore: ObservableObject {
-    @Published private(set) var snapshot: SystemSnapshot?
-    @Published private(set) var history: [HistoryPoint] = []
-    @Published private var processRankings: [ProcessOrder: ProcessRanking] = [:]
-    @Published private(set) var inaccessibleProcesses = 0
-    @Published private(set) var processEnumerationFailed = false
-    @Published private(set) var isPaused = false
-    @Published private(set) var interval: Double
-    @Published private(set) var alerts: [SystemAlert] = []
+@Observable
+final class MonitorStore {
+    /// The dashboard's reading. Not updated while its window is hidden.
+    private(set) var snapshot: SystemSnapshot?
+    /// The menu bar panel's reading. Not updated while the panel is closed.
+    private(set) var panelSnapshot: SystemSnapshot?
+    private(set) var menuBarItem = MenuBarItem()
+    private(set) var hasAlerts = false
+    private(set) var history: [HistoryPoint] = []
+    private var processRankings: [ProcessOrder: ProcessRanking] = [:]
+    private(set) var inaccessibleProcesses = 0
+    private(set) var processEnumerationFailed = false
+    private(set) var isPaused = false
+    private(set) var interval: Double
+    private(set) var alerts: [SystemAlert] = []
     /// A page the dashboard should show next, requested from the menu bar panel.
-    @Published var requestedPage: MonitorPage?
+    var requestedPage: MonitorPage?
 
-    private let queue = DispatchQueue(label: "com.local.MacPulse.sampling", qos: .utility)
-    private let system = SystemSampler()
-    private let processSampler = ProcessSampler()
-    private var timer: DispatchSourceTimer?
-    private var generation = 0
-    private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored private let queue = DispatchQueue(label: "com.local.MacPulse.sampling", qos: .utility)
+    @ObservationIgnored private let system = SystemSampler()
+    @ObservationIgnored private let processSchedule = ProcessSchedule()
+    @ObservationIgnored private var timer: DispatchSourceTimer?
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored private var latest: SystemSnapshot?
     // History keeps accumulating while hidden; `history` is only republished for a visible dashboard.
-    private var recentHistory: [HistoryPoint] = []
+    @ObservationIgnored private var recentHistory: [HistoryPoint] = []
     // Starts hidden: the dashboard reports itself once its window is actually on screen.
-    private var isDashboardVisible = false
-    private var alertMonitor = AlertMonitor()
-    // Whether the running timer was started with process enumeration.
-    private var samplingIncludesProcesses = false
+    @ObservationIgnored private var isDashboardVisible = false
+    @ObservationIgnored private var isPanelVisible = false
+    @ObservationIgnored private var pageShowsProcesses = true
+    @ObservationIgnored private var alertMonitor = AlertMonitor()
+    @ObservationIgnored private var processCadence = ProcessCadence.off
+    // Rank changes across a gap in live readings would be misleading highlights.
+    @ObservationIgnored private var skipsNextRises = true
 
     init() {
         let saved = AppSettings.defaults.double(forKey: "sampleInterval")
@@ -59,6 +71,7 @@ final class MonitorStore: ObservableObject {
             alertMonitor.reset()
             alerts = []
         }
+        updateMenuBarItem()
         startSampling()
     }
 
@@ -78,17 +91,31 @@ final class MonitorStore: ObservableObject {
         guard visible != isDashboardVisible else { return }
         isDashboardVisible = visible
         if visible {
+            snapshot = latest
             history = recentHistory
-        } else if !alertsNeedProcesses {
-            // Stale rankings would otherwise produce spurious rank-rise highlights on return.
-            processRankings = [:]
         }
         startSampling(resetSystem: false)
     }
 
-    private var menuBarShowsReadings: Bool {
-        let mode = AppSettings.defaults.string(forKey: "menuBarMode").flatMap(MenuBarMode.init) ?? .alerts
-        return mode.isInserted(hasAlerts: !alerts.isEmpty)
+    /// Called when the menu bar panel opens or closes.
+    func setPanelVisible(_ visible: Bool) {
+        guard visible != isPanelVisible else { return }
+        isPanelVisible = visible
+        if visible { panelSnapshot = latest }
+        updateProcessCadence()
+    }
+
+    /// Pages without process readings don't need them refreshed at the full rate.
+    func setPageShowsProcesses(_ shows: Bool) {
+        guard shows != pageShowsProcesses else { return }
+        pageShowsProcesses = shows
+        updateProcessCadence()
+    }
+
+    private func updateMenuBarItem() {
+        let item = MenuBarItem(alerts: alerts, isPaused: isPaused, cpu: latest?.cpu?.total)
+        if item != menuBarItem { menuBarItem = item }
+        if item.hasAlerts != hasAlerts { hasAlerts = item.hasAlerts }
     }
 
     private var cpuAlertThreshold: Double {
@@ -104,6 +131,20 @@ final class MonitorStore: ObservableObject {
     /// While CPU, memory, or thermal alerts are active, process readings show what is responsible.
     private var alertsNeedProcesses: Bool { alerts.contains { $0.kind.involvesProcesses } }
 
+    private func updateProcessCadence() {
+        let cadence = ProcessCadence.needed(dashboardVisible: isDashboardVisible, pageShowsProcesses: pageShowsProcesses,
+                                            panelVisible: isPanelVisible, alertsNeedProcesses: alertsNeedProcesses)
+        guard cadence != processCadence else { return }
+        if cadence == .off {
+            processRankings = [:]
+        } else {
+            skipsNextRises = true
+        }
+        processCadence = cadence
+        let schedule = processSchedule
+        queue.async { schedule.setCadence(cadence) }
+    }
+
     private func startSampling(resetSystem: Bool = true) {
         generation += 1
         let currentGeneration = generation
@@ -111,22 +152,24 @@ final class MonitorStore: ObservableObject {
         timer = nil
         guard !isPaused else { return }
         let system = system
-        let processSampler = processSampler
-        let includeProcesses = isDashboardVisible || alertsNeedProcesses
-        samplingIncludesProcesses = includeProcesses
+        let processSchedule = processSchedule
+        updateProcessCadence()
+        skipsNextRises = true
         queue.async {
-            if resetSystem { system.reset() }
-            processSampler.reset()
+            if resetSystem {
+                system.reset()
+                processSchedule.reset()
+            }
         }
         let source = DispatchSource.makeTimerSource(queue: queue)
         source.schedule(deadline: .now(), repeating: interval, leeway: .milliseconds(150))
         source.setEventHandler { [weak self] in
             let snapshot = system.sample()
-            // Process readings only feed the dashboard and active alerts.
-            let processes = includeProcesses ? processSampler.sample() : nil
+            let processes = processSchedule.sampleIfDue()
             let sampleTime = ProcessInfo.processInfo.systemUptime
             Task { @MainActor [weak self] in
                 guard let self, self.generation == currentGeneration, !self.isPaused else { return }
+                self.latest = snapshot
                 self.recentHistory.append(HistoryPoint(date: snapshot.date, cpu: snapshot.cpu?.total,
                                                        memory: snapshot.memory?.percent))
                 let cutoff = snapshot.date.addingTimeInterval(-300)
@@ -136,20 +179,23 @@ final class MonitorStore: ObservableObject {
                                                                 storageThreshold: self.storageAlertThreshold)
                 if self.alerts != self.alertMonitor.alerts { self.alerts = self.alertMonitor.alerts }
                 AlertNotifier.shared.post(announced)
-                if self.isDashboardVisible || self.menuBarShowsReadings { self.snapshot = snapshot }
-                if let processes {
+                self.updateMenuBarItem()
+                if self.isDashboardVisible {
+                    self.snapshot = snapshot
+                    self.history = self.recentHistory
+                }
+                if self.isPanelVisible { self.panelSnapshot = snapshot }
+                if let processes, self.processCadence != .off {
+                    let skipsRises = self.skipsNextRises
+                    self.skipsNextRises = false
                     self.processRankings = Dictionary(uniqueKeysWithValues: ProcessOrder.allCases.map { order in
-                        (order, self.ranking(for: order).updated(with: processes.readings, order: order, at: sampleTime))
+                        let previous = skipsRises ? ProcessRanking() : self.ranking(for: order)
+                        return (order, previous.updated(with: processes.readings, order: order, at: sampleTime))
                     })
-                    self.inaccessibleProcesses = processes.inaccessible
-                    self.processEnumerationFailed = processes.enumerationFailed
+                    if self.inaccessibleProcesses != processes.inaccessible { self.inaccessibleProcesses = processes.inaccessible }
+                    if self.processEnumerationFailed != processes.enumerationFailed { self.processEnumerationFailed = processes.enumerationFailed }
                 }
-                if self.isDashboardVisible { self.history = self.recentHistory }
-                let needsProcesses = self.isDashboardVisible || self.alertsNeedProcesses
-                if needsProcesses != self.samplingIncludesProcesses {
-                    if !needsProcesses { self.processRankings = [:] }
-                    self.startSampling(resetSystem: false)
-                }
+                self.updateProcessCadence()
             }
         }
         timer = source

@@ -1,0 +1,43 @@
+name: Tests
+on:
+  push:
+    branches: [main, "release-*"]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-26, macos-26-intel]
+    steps:
+      - uses: actions/checkout@v4
+      - name: System
+        run: sw_vers; uname -m; sysctl -n hw.memsize; xcodebuild -version
+      - name: Core checks
+        run: ./scripts/test.sh
+      - name: Build app and widget
+        run: ./scripts/build.sh
+      - name: Widget sandbox probe
+        run: ./scripts/test-widget-sandbox.sh
+      - name: UI tests
+        run: |
+          ./scripts/test-ui.sh > ui.log 2>&1 && status=0 || status=$?
+          grep -E "Test Case.*(passed|failed|skipped)|error:|Executed" ui.log | sort -u
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ui-${{ matrix.os }}
+          path: |
+            ui.log
+            build/UITests.xcresult

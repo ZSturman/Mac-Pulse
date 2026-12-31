@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct DashboardView: View {
-    @ObservedObject var monitor: MonitorStore
+    let monitor: MonitorStore
     var showProcesses: () -> Void
     var showStorage: () -> Void
     var showDetails: (ProcessReading) -> Void

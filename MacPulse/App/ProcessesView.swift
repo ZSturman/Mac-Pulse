@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ProcessesView: View {
-    @ObservedObject var monitor: MonitorStore
+    let monitor: MonitorStore
     var showDetails: (ProcessReading) -> Void
     @State private var search = ""
     @State private var order: ProcessOrder = .cpu

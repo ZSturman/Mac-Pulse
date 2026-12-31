@@ -308,6 +308,39 @@ check(fixtureDuplicates.count == 1 && fixtureDuplicates[0].files.count == 2
       "duplicates in user folders are confirmed by content; Library copies and hard links are excluded")
 let clonePrivate = DuplicateFinder.privateSize(fixture + "/Documents/Setup clone.dmg")
 check(clonePrivate != nil && clonePrivate! < 1 << 20, "an APFS clone reports almost no private storage")
+
+// Duplicate checking must not hold the blocks it reads. Sparse files: 20 MB long, almost nothing on disk.
+func footprint() -> UInt64 {
+    var usage = rusage_info_v4()
+    _ = withUnsafeMutablePointer(to: &usage) {
+        $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
+    }
+    return usage.ri_lifetime_max_phys_footprint
+}
+func sparseFile(_ name: String, length: UInt64, marks: [UInt64: UInt8]) -> StorageFile {
+    let path = fixture + "/Sparse/" + name
+    try! FileManager.default.createDirectory(atPath: fixture + "/Sparse", withIntermediateDirectories: true)
+    FileManager.default.createFile(atPath: path, contents: nil)
+    let handle = FileHandle(forWritingAtPath: path)!
+    try! handle.truncate(atOffset: length)
+    for (offset, byte) in marks { try! handle.seek(toOffset: offset); handle.write(Data([byte])) }
+    try! handle.close()
+    var st = stat()
+    lstat(path, &st)
+    return StorageFile(path: path, size: length, length: length, modified: Date(), device: st.st_dev, inode: st.st_ino)
+}
+let sparse = (0..<250).map { sparseFile("s\($0)", length: 20 << 20, marks: [0: UInt8($0 % 250), 9: UInt8($0 / 125 + 1)]) }
+let footprintBefore = footprint()
+check(DuplicateFinder.find(sparse).isEmpty, "files of the same size with different contents are not duplicates")
+check(footprint() < footprintBefore + 60_000_000,
+      "duplicate checking releases each block it reads (peak rose \((footprint() - footprintBefore) / 1_000_000) MB over 250 files)")
+let lateDifference = [sparseFile("late1", length: 30 << 20, marks: [25 << 20: 1]), sparseFile("late2", length: 30 << 20, marks: [25 << 20: 2])]
+check(DuplicateFinder.find(lateDifference).isEmpty, "a difference after the first block is found")
+let unreadablePair = [sparseFile("u1", length: 31 << 20, marks: [:]), sparseFile("u2", length: 31 << 20, marks: [:])]
+chmod(unreadablePair[1].path, 0)
+check(DuplicateFinder.find(unreadablePair).isEmpty, "a file that can't be read is never called a duplicate")
+let huge = [sparseFile("h1", length: 2_100_000_000, marks: [:]), sparseFile("h2", length: 2_100_000_000, marks: [:])]
+check(DuplicateFinder.find(huge).first?.sampled == true, "very large matches are labelled as sampled, not fully compared")
 try? FileManager.default.removeItem(atPath: fixture)
 
 // Cleanup planning: only allowlisted, regenerable locations; personal data never becomes a candidate.
@@ -428,6 +461,28 @@ check(guardCheck(CleanupCandidate(group: "x", title: "", detail: "", method: .tr
                                   blockers: [], selectedByDefault: true)).refusal?.contains("standard form") == true
       && guardCheck(derivedCandidate("notes.txt", idle: 0, parent: "/private/etc")).refusal != nil,
       "paths outside the covered folder or the home folder are refused")
+
+// Important folders are refused by the guard itself, even if a list ever named them.
+func anyCandidate(_ relative: String, parent: String) -> CleanupCandidate {
+    CleanupCandidate(group: "derivedData", title: relative, detail: "", method: .trash, path: cleanHome + "/" + relative,
+                     allowedParent: parent, estimatedSize: 0, modified: nil, minimumIdle: 0, consequence: "",
+                     blockers: [], selectedByDefault: true)
+}
+let importantFolders = ["Documents", "Desktop", "Downloads", "Pictures", ".ssh", "Library", "Library/Caches", "Library/Developer",
+                        "Library/Keychains/login.keychain-db", "Library/Mail/V10", "Library/Messages/chat.db",
+                        "Library/Application Support/App", "Library/Containers/App", "Library/Group Containers/App",
+                        "Library/Mobile Documents/iCloud", "Library/Preferences/a.plist", "library/mail/V10"]
+for folder in importantFolders where !folder.hasPrefix("library") { put(folder + "/keep.txt", kilobytes: 1) }
+check(importantFolders.allSatisfy { folder in
+    [cleanHome, cleanHome + "/" + (folder as NSString).deletingLastPathComponent].allSatisfy {
+        guardCheck(anyCandidate(folder, parent: $0)).refusal?.contains("important folder") == true
+    }
+}, "important folders are refused whatever a cleanup list says")
+put("Library/Developer/Xcode/DerivedData/LockedItem-x/f.bin")
+chflags(derived + "/LockedItem-x", UInt32(UF_IMMUTABLE))
+check(guardCheck(derivedCandidate("LockedItem-x")).refusal?.contains("locked") == true, "an item locked in Finder is refused")
+chflags(derived + "/LockedItem-x", 0)
+try! FileManager.default.removeItem(atPath: derived + "/LockedItem-x")
 
 // Preview, then change the world before running: one item vanishes, one changes, one fails to move.
 let batch = ["Old-a", "Old-b", "Gone-x", "Changes-x", "FailMe-x"].map { derivedCandidate($0, idle: 0) }
@@ -674,6 +729,108 @@ check(duBytes > 0 && abs(scanned - duBytes) <= max(duBytes * 0.05, 4_000_000),
       "live scan of ~/Library/Logs agrees with du (\(Int(scanned)) vs \(Int(duBytes)) bytes)")
 check(SystemSampler.readDisk().map { $0.usable >= $0.available && $0.used <= $0.total } == true,
       "live disk reading includes purgeable space consistently")
+
+// The whole path on a synthetic home folder: scan, plan, tick everything, confirm everything, run. Only listed items may move.
+let wholeHome = FileManager.default.temporaryDirectory.appendingPathComponent("MacPulseWholeHome-\(getpid())").resolvingSymlinksInPath().path
+try? FileManager.default.removeItem(atPath: wholeHome)
+func place(_ relative: String, megabytes: Int = 0, text: String = "x") {
+    let path = wholeHome + "/" + relative
+    try! FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    let data = megabytes > 0 ? Data(repeating: 5, count: megabytes << 20) : Data(text.utf8)
+    FileManager.default.createFile(atPath: path, contents: data)
+    try! FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-9 * 86_400)], ofItemAtPath: path)
+}
+let rebuildable = ["Library/Developer/Xcode/DerivedData/App-abcdefghijklmnopqrstuvwxyz", "Documents/Code/App/DerivedData",
+                   "Documents/Code/Crate/target", "Library/Caches/Yarn"]
+place(rebuildable[0] + "/Build/app.o", megabytes: 12)
+place(rebuildable[1] + "/Build/app.o", megabytes: 12)
+place("Documents/Code/Crate/Cargo.toml")
+place(rebuildable[2] + "/debug/crate.o", megabytes: 12)
+place(rebuildable[3] + "/v6/pad.tgz", megabytes: 52)
+// Personal files, and folders that only look rebuildable.
+place("Documents/report.pages", megabytes: 21)
+place("Desktop/report copy.pages", megabytes: 21)
+place("Documents/target/plan.txt", megabytes: 12)
+place("Documents/build/plan.txt", megabytes: 12)
+place("Pictures/Library.photoslibrary/originals/a.heic", megabytes: 12)
+place("Downloads/Installer.dmg", megabytes: 12)
+place("Library/Mail/V10/mail.mbox", megabytes: 12)
+place("Library/Application Support/App/data.db", megabytes: 12)
+place("Library/Caches/com.apple.Safari/cache.db", megabytes: 12)
+place(".ssh/id_ed25519")
+place("Documents/Code/App/Sources/main.swift")
+place("Documents/Code/Shipped/DerivedData/App.ipa", megabytes: 12)
+place("Documents/Code/Kept/DerivedData/app.o", megabytes: 12)
+place("Documents/Code/Kept/DerivedData/KEEP")
+// A link from build output to personal files must not carry them along.
+try! FileManager.default.createSymbolicLink(atPath: wholeHome + "/" + rebuildable[1] + "/Docs", withDestinationPath: wholeHome + "/Desktop")
+var linkTimes = [timeval(tv_sec: Int(Date().timeIntervalSince1970) - 9 * 86_400, tv_usec: 0), timeval(tv_sec: Int(Date().timeIntervalSince1970) - 9 * 86_400, tv_usec: 0)]
+lutimes(wholeHome + "/" + rebuildable[1] + "/Docs", &linkTimes)
+func inventory(_ root: String) -> [String: String] {
+    var files: [String: String] = [:]
+    let walker = FileManager.default.enumerator(atPath: root)!
+    while let item = walker.nextObject() as? String {
+        guard walker.fileAttributes?[.type] as? FileAttributeType == .typeRegular else { continue }
+        let data = FileManager.default.contents(atPath: root + "/" + item) ?? Data()
+        files[item] = "\(data.count) \(data.hashValue)"
+    }
+    return files
+}
+let wholeBefore = inventory(wholeHome)
+let wholeReport = scanSync(StorageScanner(home: wholeHome), roots: [wholeHome])
+let wholePlan = CleanupPlanner.candidates(report: wholeReport, inventory: StorageInventory(), now: Date())
+let wholeGuard = CleanupGuard(home: wholeHome)
+let wholeChecks = Dictionary(uniqueKeysWithValues: wholePlan.map { candidate in
+    (candidate.id, runSync { await wholeGuard.check(candidate, running: RunningSet(), now: Date()) })
+})
+let wholeDefaults = CleanupPlanner.initialSelection(wholePlan, checks: wholeChecks)
+check(wholeDefaults == Set([rebuildable[0], rebuildable[3]].map { wholeHome + "/" + $0 }),
+      "on a synthetic home, only tool-owned folders start ticked")
+let wholeTrash = wholeHome + "-Trash"
+try! FileManager.default.createDirectory(atPath: wholeTrash, withIntermediateDirectories: true)
+let wholeExecutor = CleanupExecutor(home: wholeHome, running: { RunningSet() }, trash: { url in
+    let destination = URL(fileURLWithPath: wholeTrash).appendingPathComponent(UUID().uuidString)
+    try FileManager.default.moveItem(at: url, to: destination)
+    return destination
+}, resolve: { _ in nil }, freeSpace: { 1 })
+let wholeRun = runSync { await wholeExecutor.run(wholePlan, previews: wholeChecks, confirmedPermanent: Set(wholePlan.map(\.id))) }
+let moved = Set(wholeRun.items.filter { $0.outcome == .movedToTrash }.map(\.path))
+// The shipped build is flagged and starts unticked, but it is still your choice, so ticking everything moves it.
+let expectedMoves = Set((rebuildable + ["Documents/Code/Shipped/DerivedData"]).map { wholeHome + "/" + $0 })
+check(moved == expectedMoves, "ticking everything moves only listed rebuildable folders (\(moved.symmetricDifference(expectedMoves)))")
+check(wholeChecks[wholeHome + "/Documents/Code/Shipped/DerivedData"]?.releaseFiles == ["App.ipa"], "the shipped app package is named in the review")
+let wholeAfter = inventory(wholeHome)
+let untouched = wholeBefore.filter { file, _ in !expectedMoves.contains { (wholeHome + "/" + file).hasPrefix($0 + "/") } }
+check(wholeAfter == untouched && untouched.count >= 14, "every other file is still there, unchanged (\(untouched.count) files)")
+try? FileManager.default.removeItem(atPath: wholeHome)
+try? FileManager.default.removeItem(atPath: wholeTrash)
+
+// Processes are listed only as often as something on screen needs them.
+check(ProcessCadence.needed(dashboardVisible: true, pageShowsProcesses: true, panelVisible: false, alertsNeedProcesses: false) == .live
+      && ProcessCadence.needed(dashboardVisible: false, pageShowsProcesses: true, panelVisible: true, alertsNeedProcesses: true) == .live,
+      "processes on screen are listed with every reading")
+check(ProcessCadence.needed(dashboardVisible: true, pageShowsProcesses: false, panelVisible: false, alertsNeedProcesses: false) == .background
+      && ProcessCadence.needed(dashboardVisible: false, pageShowsProcesses: true, panelVisible: false, alertsNeedProcesses: true) == .background,
+      "other pages and hidden alerts keep a slower process list")
+check(ProcessCadence.needed(dashboardVisible: false, pageShowsProcesses: true, panelVisible: false, alertsNeedProcesses: false) == .off
+      && ProcessCadence.needed(dashboardVisible: false, pageShowsProcesses: true, panelVisible: true, alertsNeedProcesses: false) == .off,
+      "with nothing to show, processes are not listed")
+check(!ProcessCadence.off.isDue(at: 100, last: nil) && ProcessCadence.live.isDue(at: 100, last: 99)
+      && ProcessCadence.background.isDue(at: 100, last: nil) && !ProcessCadence.background.isDue(at: 100, last: 92)
+      && ProcessCadence.background.isDue(at: 100, last: 90), "a background list is refreshed about every 10 seconds")
+let schedule = ProcessSchedule()
+check(schedule.sampleIfDue() == nil, "a schedule that is off never lists processes")
+schedule.setCadence(.background)
+check(schedule.sampleIfDue() != nil && schedule.sampleIfDue() == nil, "a background schedule lists once, then waits")
+schedule.setCadence(.live)
+check(schedule.sampleIfDue()?.readings.contains { $0.cpu != nil } == true, "opening a process page has CPU readings at once")
+let memoryAlert = SystemAlert(kind: .memory, isCritical: false, title: "Memory is under pressure", message: "a", shortText: "Memory")
+let sameAlert = SystemAlert(kind: .memory, isCritical: false, title: "Memory is under pressure", message: "b", shortText: "Memory")
+check(MenuBarItem(alerts: [memoryAlert], isPaused: false, cpu: 10) == MenuBarItem(alerts: [sameAlert], isPaused: false, cpu: 60),
+      "a menu bar item showing an alert doesn't change with each reading")
+check(MenuBarItem(alerts: [memoryAlert, sameAlert], isPaused: false, cpu: 1).text == "Memory +1"
+      && MenuBarItem(alerts: [], isPaused: true, cpu: 1).text == "Paused"
+      && MenuBarItem(alerts: [], isPaused: false, cpu: 12).text == "CPU 12%", "menu bar text")
 
 // Read-only smoke checks on the real Mac. No process names or readings are persisted.
 let system = SystemSampler()

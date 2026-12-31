@@ -61,6 +61,41 @@ final class MacPulseUITests: XCTestCase {
         XCTAssertTrue(app.buttons["scanStorage"].waitForExistence(timeout: 5), "the notification route opens Storage")
     }
 
+    /// The first process row's CPU reading, once there is one.
+    private func waitForProcessReadings(_ app: XCUIApplication, _ message: String, timeout: TimeInterval = 8) {
+        let reading = app.descendants(matching: .any).matching(NSPredicate(format: "(value MATCHES %@) OR (label MATCHES %@)",
+                                                                          ".*\\d+\\.\\d%.*", ".*\\d+\\.\\d%.*")).firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: timeout), message)
+    }
+
+    func testReadingsContinueAfterChangingPagesAndReopeningTheWindow() {
+        let app = launch()
+        app.staticTexts["Processes"].firstMatch.click()
+        waitForProcessReadings(app, "processes have CPU readings")
+        openStorage(app)
+        app.staticTexts["Processes"].firstMatch.click()
+        waitForProcessReadings(app, "readings are ready again after another page", timeout: 5)
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(app.windows.firstMatch.waitForNonExistence(timeout: 5), "the window closes")
+        sleep(3)
+        app.open(URL(string: "macpulse://processes")!)
+        waitForProcessReadings(app, "readings resume when the window opens again")
+    }
+
+    func testMenuBarPanelUpdatesWhileOpen() {
+        let app = launch(["-menuBarMode", "always"])
+        app.typeKey("w", modifierFlags: .command)
+        let item = app.statusItems.firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.click()
+        let sampled = app.staticTexts.matching(NSPredicate(format: "value BEGINSWITH 'Sampled' OR label BEGINSWITH 'Sampled'")).firstMatch
+        XCTAssertTrue(sampled.waitForExistence(timeout: 5), "the panel shows a reading as soon as it opens")
+        let first = "\(sampled.value ?? "")\(sampled.label)"
+        let changed = NSPredicate { _, _ in "\(sampled.value ?? "")\(sampled.label)" != first }
+        expectation(for: changed, evaluatedWith: nil)
+        waitForExpectations(timeout: 8)
+    }
+
     func testScanReviewAndMoveFixtureToTrash() throws {
         let app = launch()
         openStorage(app)
@@ -135,11 +170,17 @@ final class MacPulseUITests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.appendingPathComponent(".FakeTrash").path))
     }
 
-    /// A locked folder can't be moved. The app says so, leaves it in place, and cleans it once it's unlocked.
+    /// A move that fails is reported, leaves the item in place, and works once the cause is fixed.
+    /// An item locked in Finder is refused in the review instead.
     func testFailedItemIsReportedAndCanBeRetried() throws {
         let project = fixture.appendingPathComponent("Library/Developer/Xcode/DerivedData/OldProject-abcdefghijklmnopqrstuvwxyz").path
-        XCTAssertEqual(chflags(project, UInt32(UF_IMMUTABLE)), 0)
-        defer { chflags(project, 0) }
+        let locked = fixture.appendingPathComponent("Library/Developer/Xcode/DerivedData/Locked-abcdefghijklmnopqrstuvwxyz")
+        try write(locked.appendingPathComponent("data.bin"), megabytes: 5, daysOld: 10)
+        XCTAssertEqual(chflags(locked.path, UInt32(UF_IMMUTABLE)), 0)
+        // A Trash that can't be written to makes the move itself fail.
+        let trash = fixture.appendingPathComponent(".FakeTrash").path
+        try FileManager.default.createDirectory(atPath: trash, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o555])
+        defer { chflags(locked.path, 0); chmod(trash, 0o755) }
         let app = launch()
         openStorage(app)
         app.buttons["scanStorage"].click()
@@ -150,6 +191,7 @@ final class MacPulseUITests: XCTestCase {
             XCTAssertTrue(confirm.waitForExistence(timeout: 30))
             expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: confirm)
             waitForExpectations(timeout: 30)
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "value CONTAINS 'locked in Finder'")).firstMatch.exists)
             confirm.click()
         }
         cleanUp()
@@ -158,10 +200,11 @@ final class MacPulseUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Show Trash"].exists, "nothing was moved, so no Trash link")
         XCTAssertTrue(FileManager.default.fileExists(atPath: project))
         app.buttons["Done"].click()
-        chflags(project, 0)
+        chmod(trash, 0o755)
         cleanUp()
         XCTAssertTrue(app.staticTexts["Cleanup finished"].waitForExistence(timeout: 30), "the same item can be cleaned after the cause is fixed")
         XCTAssertFalse(FileManager.default.fileExists(atPath: project))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: locked.path), "the locked folder stays")
     }
 
     /// A folder holding a release bundle, and build folders inside projects, start unticked and say why.

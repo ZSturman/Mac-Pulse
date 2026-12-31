@@ -5,6 +5,7 @@ enum MonitorPage: String, CaseIterable, Identifiable {
     case overview = "Overview", processes = "Processes", storage = "Storage",
          background = "Background Tasks", guide = "How to read your Mac"
     var id: String { rawValue }
+    var showsProcesses: Bool { self == .overview || self == .processes || self == .background }
     var icon: String {
         switch self {
         case .overview: return "square.grid.2x2"
@@ -17,8 +18,8 @@ enum MonitorPage: String, CaseIterable, Identifiable {
 }
 
 struct ContentView: View {
-    @ObservedObject var monitor: MonitorStore
-    @ObservedObject var storage: StorageStore
+    let monitor: MonitorStore
+    let storage: StorageStore
     @State private var page: MonitorPage? = .overview
     @State private var selectedProcess: ProcessReading?
     @Environment(\.openWindow) private var openWindow
@@ -89,6 +90,7 @@ struct ContentView: View {
         .sheet(item: $selectedProcess) { ProcessDetailsView(process: $0) }
         .background(WindowVisibilityObserver { monitor.setDashboardVisible($0) })
         .onAppear(perform: showRequestedPage)
+        .onChange(of: page, initial: true) { monitor.setPageShowsProcesses((page ?? .overview).showsProcesses) }
         .onChange(of: monitor.requestedPage) { showRequestedPage() }
         .onOpenURL { url in
             guard url.scheme == "macpulse" else { return }

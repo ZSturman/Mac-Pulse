@@ -10,8 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct MacPulseApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var monitor = MonitorStore()
-    @StateObject private var storage = StorageStore()
+    // Held without observing: a scan's progress updates should not rebuild every scene.
+    @State private var monitor = MonitorStore()
+    @State private var storage = StorageStore()
     @AppStorage("menuBarMode", store: AppSettings.defaults) private var menuBarMode = MenuBarMode.alerts
 
     var body: some Scene {
@@ -30,22 +31,13 @@ struct MacPulseApp: App {
         }
 
         // The setter is ignored: visibility follows the Settings choice and current alerts.
-        MenuBarExtra(isInserted: Binding(get: { menuBarMode.isInserted(hasAlerts: !monitor.alerts.isEmpty) },
+        MenuBarExtra(isInserted: Binding(get: { menuBarMode.isInserted(hasAlerts: monitor.hasAlerts) },
                                          set: { _ in })) {
             MenuPanel(monitor: monitor)
                 .defaultAppStorage(AppSettings.defaults)
+                .background(WindowVisibilityObserver { monitor.setPanelVisible($0) })
         } label: {
-            if let alert = monitor.alerts.first {
-                Image(systemName: "exclamationmark.triangle.fill")
-                Text(monitor.alerts.count > 1 ? "\(alert.shortText) +\(monitor.alerts.count - 1)" : alert.shortText)
-                    .monospacedDigit()
-                    .accessibilityLabel("Mac Pulse: \(monitor.alerts.map(\.title).joined(separator: ", "))")
-            } else {
-                Image(systemName: "waveform.path.ecg")
-                Text(monitor.isPaused ? "Paused" : "CPU \(MetricFormat.percent(monitor.snapshot?.cpu?.total))")
-                    .monospacedDigit()
-                    .accessibilityLabel(monitor.isPaused ? "Mac Pulse paused" : "Mac Pulse CPU \(MetricFormat.percent(monitor.snapshot?.cpu?.total))")
-            }
+            MenuBarLabel(monitor: monitor)
         }
         .menuBarExtraStyle(.window)
 
@@ -56,8 +48,21 @@ struct MacPulseApp: App {
     }
 }
 
+private struct MenuBarLabel: View {
+    // Reads the store here rather than in the scene, so a changed number doesn't rebuild every scene.
+    let monitor: MonitorStore
+    private var item: MenuBarItem { monitor.menuBarItem }
+
+    var body: some View {
+        Image(systemName: item.hasAlerts ? "exclamationmark.triangle.fill" : "waveform.path.ecg")
+        Text(item.text)
+            .monospacedDigit()
+            .accessibilityLabel(item.accessibilityLabel)
+    }
+}
+
 struct SettingsView: View {
-    @ObservedObject var monitor: MonitorStore
+    let monitor: MonitorStore
     @Binding var menuBarMode: MenuBarMode
     @AppStorage(AlertNotifier.enabledKey) private var notify = true
     @AppStorage("cpuAlertThreshold") private var cpuThreshold = 85.0
@@ -140,7 +145,7 @@ struct SettingsView: View {
 }
 
 struct MenuPanel: View {
-    @ObservedObject var monitor: MonitorStore
+    let monitor: MonitorStore
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -152,13 +157,13 @@ struct MenuPanel: View {
                     .font(.caption2.weight(.semibold)).foregroundStyle(monitor.isPaused ? .orange : .secondary)
             }
             HStack(spacing: 28) {
-                menuMetric("CPU", value: MetricFormat.percent(monitor.snapshot?.cpu?.total), color: .mint)
-                menuMetric("Memory", value: MetricFormat.percent(monitor.snapshot?.memory?.percent), color: .purple)
+                menuMetric("CPU", value: MetricFormat.percent(monitor.panelSnapshot?.cpu?.total), color: .mint)
+                menuMetric("Memory", value: MetricFormat.percent(monitor.panelSnapshot?.memory?.percent), color: .purple)
             }
             if !monitor.alerts.isEmpty {
                 alertList
             }
-            if let snapshot = monitor.snapshot {
+            if let snapshot = monitor.panelSnapshot {
                 if monitor.alerts.isEmpty {
                     Text(snapshot.headline).font(.subheadline.weight(.medium))
                 }

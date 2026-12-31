@@ -180,21 +180,30 @@ enum DuplicateFinder {
         defer { try? handle.close() }
         var hasher = SHA256()
         let chunk = 1 << 20
+        // Each read is released promptly: this runs on a background thread without a run loop, so a scan would
+        // otherwise hold every block it read (1 GB on a large home folder) until it finished.
         do {
             if prefixOnly {
-                guard let data = try handle.read(upToCount: chunk) else { return nil }
-                hasher.update(data: data)
+                let found = try autoreleasepool { () -> Bool in
+                    guard let data = try handle.read(upToCount: chunk) else { return false }
+                    hasher.update(data: data)
+                    return true
+                }
+                if !found { return nil }
             } else if length > fullHashLimit {
                 // Sample eight evenly spaced 4 MB blocks of very large files.
                 for index in 0..<8 {
-                    try handle.seek(toOffset: length / 8 * UInt64(index))
-                    guard let data = try handle.read(upToCount: 4 << 20) else { break }
-                    hasher.update(data: data)
+                    let found = try autoreleasepool { () -> Bool in
+                        try handle.seek(toOffset: length / 8 * UInt64(index))
+                        guard let data = try handle.read(upToCount: 4 << 20) else { return false }
+                        hasher.update(data: data)
+                        return true
+                    }
+                    if !found { break }
                 }
             } else {
                 while true {
                     if Task.isCancelled { return nil }
-                    // Release each chunk promptly; this runs on a background thread without a run loop.
                     let more = try autoreleasepool { () -> Bool in
                         guard let data = try handle.read(upToCount: chunk), !data.isEmpty else { return false }
                         hasher.update(data: data)

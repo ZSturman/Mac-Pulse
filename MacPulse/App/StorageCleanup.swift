@@ -380,6 +380,17 @@ enum CleanupPlanner {
 struct CleanupGuard: Sendable {
     let home: String
 
+    /// Folders that must never move, whatever a cleanup list says. This doesn't depend on the planner, so a planning
+    /// mistake can't reach them. `relative` is a path inside the home folder.
+    static func isImportant(_ relative: String) -> Bool {
+        let parts = relative.split(separator: "/").map { $0.lowercased() }
+        // Everything directly in the home folder: Documents, Desktop, Library, .ssh and so on.
+        guard parts.count > 1 else { return true }
+        guard parts[0] == "library" else { return false }
+        // Library's own folders, and everything inside the ones that hold data rather than caches, logs or build output.
+        return parts.count == 2 || !["caches", "logs", "developer"].contains(parts[1])
+    }
+
     /// Path and ownership checks that need no measuring.
     func pathRefusal(_ candidate: CleanupCandidate) -> String? {
         let path = candidate.path
@@ -387,6 +398,9 @@ struct CleanupGuard: Sendable {
             return "The path is not in a standard form."
         }
         guard path.hasPrefix(home + "/") else { return "Only items in your home folder can be cleaned." }
+        if candidate.method == .trash, Self.isImportant(String(path.dropFirst(home.count + 1))) {
+            return "It is an important folder, so Mac Pulse never cleans it."
+        }
         var st = stat()
         guard lstat(path, &st) == 0 else { return errno == ENOENT ? "It no longer exists." : "It can't be read (\(String(cString: strerror(errno))))." }
         if case .command = candidate.method { return nil }
@@ -399,6 +413,7 @@ struct CleanupGuard: Sendable {
         var homeStat = stat()
         guard lstat(home, &homeStat) == 0, st.st_dev == homeStat.st_dev else { return "It is on a different volume." }
         guard st.st_uid == getuid() else { return "It is owned by another user." }
+        if st.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE) != 0 { return "It is locked in Finder." }
         if FileManager.default.fileExists(atPath: path + "/KEEP") || FileManager.default.fileExists(atPath: parent + "/KEEP") {
             return "It is marked to keep (a KEEP file is present)."
         }

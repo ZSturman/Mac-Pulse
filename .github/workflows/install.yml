@@ -1,0 +1,29 @@
+name: Install the public release
+# Installs what a new user would, from the public links, on clean machines.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-26, macos-26-intel]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download, Gatekeeper and first launch
+        run: ./scripts/verify-install.sh download
+      - name: Homebrew
+        if: always()
+        run: ./scripts/verify-install.sh homebrew
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: install-${{ matrix.os }}
+          path: install-check
